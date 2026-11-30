@@ -466,7 +466,7 @@ public class GenerationRunner {
                 runId, platform, botId, groupId, turnId, taskId, context, config,
                 LoopHooks.builder(working -> contextAwareProjector.convert(working, windowLevel,
                                 visionCapableOf(context)))
-                        .transformContext(original -> injectCurrentNotes(original, session))
+                        .transformContext(original -> injectCurrentNotes(original, session, turnId))
                         .resolveCredentials(() -> resolveCredentialFor(context))
                         .beforeToolCall(toolCallGuard.forRun(platform, botId, groupId))
                         .build(),
@@ -585,7 +585,7 @@ public class GenerationRunner {
      * transformContext 现注区注入（任务清单当前态 + 态度行——逐人态度是
      * 「这次跟谁说话」的函数每次都在变，落现注区尾部零缓存代价）
      */
-    private AgentContext injectCurrentNotes(AgentContext original, AgentSessionDO session) {
+    private AgentContext injectCurrentNotes(AgentContext original, AgentSessionDO session, Long turnId) {
         List<cn.edu.scut.chatbot.loop.message.AgentMessage> augmented =
                 new ArrayList<>(original.messages());
         augmented.add(new SystemNote(
@@ -594,8 +594,53 @@ public class GenerationRunner {
                 + "；进行中任务：" + runningTaskSummary(session)));
         appendAttitudeNote(augmented, original, session);
         appendEmotionNote(augmented, session);
+        appendTurnTriggerNote(augmented, turnId);
         return new AgentContext(original.systemPrompt(), augmented,
                 original.tools(), original.modelConfig());
+    }
+
+    /**
+     * 本轮触发消息现注：明确告知模型本轮 Turn 由哪几条消息/事件触发，
+     * 避免模型将历史上已决策沉默（未回复）的消息当成待回复队列逐条补回复。
+     */
+    private void appendTurnTriggerNote(List<cn.edu.scut.chatbot.loop.message.AgentMessage> augmented,
+                                       Long turnId) {
+        if (turnId == null || triggerEventMapper == null) {
+            return;
+        }
+        try {
+            List<cn.edu.scut.chatbot.engine.intake.TriggerEventDO> triggers =
+                    triggerEventMapper.selectByTurn(turnId);
+            if (triggers == null || triggers.isEmpty()) {
+                return;
+            }
+            List<String> lines = new ArrayList<>(triggers.size());
+            for (cn.edu.scut.chatbot.engine.intake.TriggerEventDO trigger : triggers) {
+                if (trigger == null) {
+                    continue;
+                }
+                String digest = trigger.getDigest();
+                String item = (digest != null && !digest.isBlank())
+                        ? digest
+                        : (trigger.getEventType() != null ? trigger.getEventType() : "trigger#" + trigger.getId());
+                lines.add("- " + item);
+            }
+            if (lines.isEmpty()) {
+                return;
+            }
+            String wrappedDigests = delimitGuard != null
+                    ? delimitGuard.wrap(String.join("\n", lines), DelimitHeaders.Src.VARIABLE)
+                    : DelimitHeaders.wrap(String.join("\n", lines), DelimitHeaders.Src.VARIABLE);
+            String note = "[本次触发说明] 本轮仅由以下消息/事件触发回应（共 " + lines.size() + " 条）：\n"
+                    + wrappedDigests
+                    + "\n上方历史记录中更早的未回复消息属于之前已选择沉默的背景上下文，"
+                    + "禁止回头逐条补回复，只需针对当前触发或你真正想接话的话题自然回应。";
+            augmented.add(new SystemNote(
+                    Long.toUnsignedString(idGenerator.nextId()), clock.instant(), 50, null,
+                    "turn-trigger-note", note));
+        } catch (Exception e) {
+            log.warn("本轮触发说明现注失败（不影响生成） turnId={}", turnId, e);
+        }
     }
 
     /**
