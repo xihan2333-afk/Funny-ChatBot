@@ -63,9 +63,45 @@
       </el-tab-pane>
 
       <el-tab-pane label="频控、指纹与熔断阈值" name="thresholds">
-        <el-form label-width="260px">
-          <el-form-item v-for="(val, key) in thresholds" :key="key" :label="key">
-            <el-input v-model="thresholds[key]" style="width: 240px"/>
+        <el-alert
+            type="info"
+            :closable="false"
+            show-icon
+            title="所有阈值保存后将即时热更新，无需重启服务。"
+            style="margin-bottom: 16px"
+        />
+        <el-form label-width="220px" class="threshold-form">
+          <template v-for="group in thresholdGroups" :key="group.title">
+            <el-divider content-position="left">{{ group.title }}</el-divider>
+            <el-form-item v-for="meta in group.items" :key="meta.key">
+              <template #label>
+                <div class="threshold-label">
+                  <span>{{ meta.label }}</span>
+                  <code class="threshold-key">{{ meta.key }}</code>
+                </div>
+              </template>
+              <div class="threshold-control">
+                <el-switch
+                    v-if="meta.type === 'boolean'"
+                    v-model="thresholds[meta.key]"
+                    active-value="true"
+                    inactive-value="false"
+                    active-text="已开启"
+                    inactive-text="已关闭"
+                />
+                <el-input
+                    v-else
+                    v-model="thresholds[meta.key]"
+                    style="width: 240px"
+                >
+                  <template v-if="meta.unit" #append>{{ meta.unit }}</template>
+                </el-input>
+                <div class="threshold-desc">{{ meta.desc }}</div>
+              </div>
+            </el-form-item>
+          </template>
+          <el-form-item v-for="extraKey in extraThresholdKeys" :key="extraKey" :label="extraKey">
+            <el-input v-model="thresholds[extraKey]" style="width: 240px"/>
           </el-form-item>
           <el-form-item>
             <el-button type="primary" @click="saveThresholds">保存阈值</el-button>
@@ -105,7 +141,7 @@
 </template>
 
 <script setup lang="ts">
-import {onMounted, reactive, ref} from 'vue'
+import {computed, onMounted, reactive, ref} from 'vue'
 import {ElMessage, ElMessageBox} from 'element-plus'
 import {
   type BlacklistItem,
@@ -128,6 +164,83 @@ const newPattern = ref('')
 
 const candidateDrawer = ref(false)
 const candidates = ref<FilterCandidateEvent[]>([])
+
+interface ThresholdMeta {
+  key: string
+  label: string
+  desc: string
+  unit?: string
+  type?: 'number' | 'boolean'
+}
+
+const thresholdGroups: { title: string; items: ThresholdMeta[] }[] = [
+  {
+    title: '频率控制（防刷与越权拦截）',
+    items: [
+      {
+        key: 'security.freq.heavyTaskPerUserDaily',
+        label: '单用户每日重任务上限',
+        desc: '单个群内，同一用户每天最多可触发的重任务（生图、调研等）次数，超出将触发频控拦截。',
+        unit: '次/天',
+      },
+      {
+        key: 'security.freq.heavyTaskPerGroupDaily',
+        label: '单群每日重任务上限',
+        desc: '单个群每天允许执行的重任务总次数上限，防止后台任务资源被刷爆。',
+        unit: '次/天',
+      },
+      {
+        key: 'security.freq.runCodePerGroupDaily',
+        label: '单群每日代码执行上限',
+        desc: '单个群每天允许调用代码沙箱（runCode）的最高次数。',
+        unit: '次/天',
+      },
+      {
+        key: 'security.freq.mandateDenyPerHour',
+        label: '同用户每小时越权告警阈值',
+        desc: '同一用户在 1 小时内尝试越权调用受限工具被拒绝达到此次数时，触发安全告警。',
+        unit: '次/小时',
+      },
+    ],
+  },
+  {
+    title: '提示词防泄漏（出站指纹检测）',
+    items: [
+      {
+        key: 'security.screen.fingerprintEnabled',
+        label: '提示词指纹防泄漏开关',
+        desc: '开启后，若模型输出内容包含系统提示词片段（防套话/防泄漏），将被自动拦截。',
+        type: 'boolean',
+      },
+      {
+        key: 'security.screen.fingerprintThreshold',
+        label: '指纹连续命中字符数',
+        desc: '输出文本与系统提示词连续重合达到多少个字符时判定为泄漏并拦截（建议 20~50）。',
+        unit: '字符',
+      },
+    ],
+  },
+  {
+    title: '成本熔断阈值（防超支保护）',
+    items: [
+      {
+        key: 'security.breaker.globalDailyLimit',
+        label: '全局日成本熔断阈值',
+        desc: '所有群聊与任务当日累计模型花费达到此金额时，触发全局熔断并暂停非必要模型调用。',
+        unit: '元/天',
+      },
+      {
+        key: 'security.breaker.groupDailyLimit',
+        label: '单群日成本熔断阈值',
+        desc: '单个群当日累计模型花费达到此金额时，触发该群成本熔断。',
+        unit: '元/天',
+      },
+    ],
+  },
+]
+
+const knownThresholdKeys = new Set(thresholdGroups.flatMap((g) => g.items.map((i) => i.key)))
+const extraThresholdKeys = computed(() => Object.keys(thresholds).filter((k) => !knownThresholdKeys.has(k)))
 
 async function load() {
   const [bl, fw, dom, th, inj] = await Promise.all([
@@ -219,5 +332,35 @@ onMounted(load)
   display: flex;
   gap: 8px;
   margin-bottom: 12px;
+}
+
+.threshold-form {
+  max-width: 780px;
+}
+
+.threshold-label {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.3;
+  padding-top: 4px;
+}
+
+.threshold-key {
+  font-size: 11px;
+  color: #86909c;
+  font-weight: normal;
+}
+
+.threshold-control {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.threshold-desc {
+  font-size: 12px;
+  color: #86909c;
+  line-height: 1.4;
 }
 </style>

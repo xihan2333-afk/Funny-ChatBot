@@ -12,7 +12,24 @@
         <el-table :data="grouped[layer.key] || []" border stripe>
           <el-table-column prop="fragmentKey" label="业务键" width="180"/>
           <el-table-column prop="title" label="标题" width="160"/>
-          <el-table-column prop="formFit" label="形态适配" width="120"/>
+          <el-table-column label="形态适配" width="180">
+            <template #header>
+              <span>形态适配</span>
+              <el-tooltip content="控制该片段在哪些执行形态下被组装进系统提示词：群聊对话、轻量任务、后台长任务或全部"
+                          placement="top">
+                <el-icon class="help-icon">
+                  <QuestionFilled/>
+                </el-icon>
+              </el-tooltip>
+            </template>
+            <template #default="{ row }">
+              <el-space wrap :size="4">
+                <el-tag v-for="fit in parseFormFit(row.formFit)" :key="fit" size="small" type="info">
+                  {{ formFitLabel(fit) }}
+                </el-tag>
+              </el-space>
+            </template>
+          </el-table-column>
           <el-table-column label="锁定" width="100">
             <template #default="{ row }">
               <el-tooltip v-if="row.builtinLocked" :content="row.lockReason || '内置锁定'">
@@ -55,7 +72,15 @@
           <el-input v-model="form.title"/>
         </el-form-item>
         <el-form-item label="形态适配">
-          <el-input v-model="form.formFit" placeholder="all / turn / lightTask / worker"/>
+          <el-checkbox-group v-model="formFitList" @change="onFormFitChange">
+            <el-checkbox value="all">全部形态 (all)</el-checkbox>
+            <el-checkbox value="turn">群聊对话 (turn)</el-checkbox>
+            <el-checkbox value="lightTask">轻量任务 (lightTask)</el-checkbox>
+            <el-checkbox value="worker">后台长任务 (worker)</el-checkbox>
+          </el-checkbox-group>
+          <div class="field-hint">
+            指定该片段在哪些执行形态下组装进系统提示词（例如：发言协议只用于群聊对话与轻量任务，不用于后台长任务）
+          </div>
         </el-form-item>
         <el-form-item label="声明变量">
           <el-select
@@ -103,6 +128,7 @@
 <script setup lang="ts">
 import {onMounted, reactive, ref} from 'vue'
 import {ElMessage} from 'element-plus'
+import {QuestionFilled} from '@element-plus/icons-vue'
 import VersionPublishDialog from '@/components/VersionPublishDialog.vue'
 import {promptApi, type PromptFragmentItem, type VersionItem} from '@/api/capability'
 
@@ -127,6 +153,39 @@ const form = reactive({
   content: '',
   variables: [] as string[],
 })
+const formFitList = ref<string[]>(['all'])
+
+function parseFormFit(raw?: string): string[] {
+  if (!raw || !raw.trim()) return ['all']
+  return raw
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+}
+
+function formFitLabel(fit: string): string {
+  const map: Record<string, string> = {
+    all: '全部形态',
+    turn: '群聊对话',
+    lightTask: '轻量任务',
+    worker: '后台长任务',
+  }
+  return map[fit] || fit
+}
+
+function onFormFitChange(vals: (string | number | boolean)[]) {
+  const strVals = vals.map(String)
+  if (strVals.length > 1 && strVals.includes('all')) {
+    // 如果刚勾选了 all，只保留 all；如果原本有 all 又勾选了具体项，则去掉 all
+    const last = strVals[strVals.length - 1]
+    formFitList.value = last === 'all' ? ['all'] : strVals.filter((v) => v !== 'all')
+  } else if (strVals.length === 0) {
+    formFitList.value = ['all']
+  } else {
+    formFitList.value = strVals
+  }
+  form.formFit = formFitList.value.join(',')
+}
 
 const versionDrawer = ref(false)
 const versionList = ref<VersionItem[]>([])
@@ -149,6 +208,7 @@ function openEdit(row?: PromptFragmentItem) {
       content: row.content,
       variables: [...(row.variables || [])],
     })
+    formFitList.value = parseFormFit(row.formFit)
   } else {
     isNew.value = true
     Object.assign(form, {
@@ -159,6 +219,7 @@ function openEdit(row?: PromptFragmentItem) {
       content: '',
       variables: [],
     })
+    formFitList.value = ['all']
   }
   editDialog.value = true
 }
@@ -215,5 +276,19 @@ onMounted(load)
   display: flex;
   align-items: center;
   justify-content: space-between;
+}
+
+.field-hint {
+  font-size: 12px;
+  color: #86909c;
+  line-height: 1.5;
+  margin-top: 4px;
+}
+
+.help-icon {
+  margin-left: 4px;
+  vertical-align: middle;
+  color: #86909c;
+  cursor: help;
 }
 </style>

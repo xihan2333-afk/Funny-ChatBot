@@ -37,16 +37,200 @@
 
         <el-tabs v-model="activeTab">
           <el-tab-pane label="七组字段定义" name="definition">
-            <el-form label-width="100px">
-              <el-form-item label="人格名称">
-                <el-input v-model="detailForm.name"/>
-              </el-form-item>
-              <el-form-item label="默认人格">
+            <el-form label-width="120px" class="persona-form">
+              <el-divider content-position="left">1. 基本信息</el-divider>
+              <el-row :gutter="16">
+                <el-col :span="8">
+                  <el-form-item label="人格名称" required>
+                    <el-input v-model="detailForm.name" placeholder="如：小趣"/>
+                  </el-form-item>
+                </el-col>
+                <el-col :span="8">
+                  <el-form-item label="性别设定">
+                    <el-input v-model="personaFields.basicInfo.gender" placeholder="如：未设定 / 女 / 男"/>
+                  </el-form-item>
+                </el-col>
+                <el-col :span="8">
+                  <el-form-item label="年龄设定">
+                    <el-input v-model="personaFields.basicInfo.age" placeholder="如：不详 / 18岁"/>
+                  </el-form-item>
+                </el-col>
+              </el-row>
+              <el-form-item label="设为默认人格">
                 <el-switch v-model="detailForm.isDefault"/>
+                <span class="field-hint">未单独绑定人格的群聊将使用默认人格</span>
               </el-form-item>
-              <el-form-item label="七组定义 JSON">
-                <el-input v-model="detailForm.definitionJson" type="textarea" :rows="14"/>
+
+              <el-divider content-position="left">2. 自我设定</el-divider>
+              <el-form-item label="身份与定位">
+                <el-input
+                    v-model="personaFields.selfSetting"
+                    type="textarea"
+                    :rows="3"
+                    placeholder="描述 AI 伙伴的身份背景、核心定位与说话基调，例如：一个爱玩梗、懂点技术、说话简短的群聊 AI 伙伴"
+                />
               </el-form-item>
+
+              <el-divider content-position="left">3. 性格与表达风格</el-divider>
+              <el-form-item label="性格特征">
+                <el-input
+                    v-model="personaFields.personalityTraits.text"
+                    type="textarea"
+                    :rows="2"
+                    placeholder="描述性格特点与说话习惯，例如：好奇、随和、有点小傲娇；喜欢接梗但讨厌尬聊"
+                />
+              </el-form-item>
+              <el-form-item label="表达变体/口头禅">
+                <div class="list-editor">
+                  <div v-for="(v, idx) in personaFields.personalityTraits.variants" :key="idx" class="variant-row">
+                    <el-input v-model="v.variantId" placeholder="变体标识（如 warm）" style="width: 150px"/>
+                    <el-input v-model="v.text" placeholder="口头禅或表达风格文本" style="flex: 1"/>
+                    <el-input-number v-model="v.weight" :min="0" :step="0.5" controls-position="right"
+                                     style="width: 110px"/>
+                    <el-button link type="danger" @click="personaFields.personalityTraits.variants.splice(idx, 1)">
+                      删除
+                    </el-button>
+                  </div>
+                  <el-button size="small" @click="addVariant">+ 添加表达变体</el-button>
+                  <div class="field-hint">每次对话按权重随机抽取一种表达变体注入提示词（权重 0 表示不参与抽取）</div>
+                </div>
+              </el-form-item>
+
+              <el-divider content-position="left">4. 边界与禁忌</el-divider>
+              <el-form-item label="禁止行为/话题">
+                <el-select
+                    v-model="personaFields.boundaryExamples"
+                    multiple
+                    filterable
+                    allow-create
+                    default-first-option
+                    placeholder="输入后按回车添加，如：不参与站队和吵架"
+                    style="width: 100%"
+                />
+              </el-form-item>
+
+              <el-divider content-position="left">5. 回复示例（正反例锚点）</el-divider>
+              <el-form-item label="示例列表">
+                <div class="list-editor">
+                  <div v-for="(ex, idx) in personaFields.examples" :key="idx" class="example-card">
+                    <div class="example-header">
+                      <span>示例 #{{ idx + 1 }}</span>
+                      <el-button link type="danger" @click="personaFields.examples.splice(idx, 1)">删除</el-button>
+                    </div>
+                    <el-input v-model="ex.scenario" placeholder="适用场景（如：被群友夸奖时）" style="margin-bottom: 6px"/>
+                    <el-input v-model="ex.bad" placeholder="反例（不希望这样回复）" style="margin-bottom: 6px"/>
+                    <el-input v-model="ex.good" placeholder="正例（期望的回复风格）"/>
+                  </div>
+                  <el-button size="small" @click="addExample">+ 添加回复示例</el-button>
+                </div>
+              </el-form-item>
+
+              <el-divider content-position="left">6. 注意力偏好（评估与调度参数）</el-divider>
+              <el-row :gutter="16">
+                <el-col :span="8">
+                  <el-form-item label="健谈度 (0-100)">
+                    <el-input-number v-model="personaFields.attentionPreference.talkativity" :min="0" :max="100"
+                                     style="width: 100%"/>
+                  </el-form-item>
+                </el-col>
+                <el-col :span="8">
+                  <el-form-item label="主动性 (0-100)">
+                    <el-input-number v-model="personaFields.attentionPreference.proactivity" :min="0" :max="100"
+                                     style="width: 100%"/>
+                  </el-form-item>
+                </el-col>
+                <el-col :span="8">
+                  <el-form-item label="插话倾向 (0-100)">
+                    <el-input-number v-model="personaFields.attentionPreference.interjectionTendency" :min="0"
+                                     :max="100" style="width: 100%"/>
+                  </el-form-item>
+                </el-col>
+              </el-row>
+              <el-row :gutter="16">
+                <el-col :span="12">
+                  <el-form-item label="感兴趣的话题">
+                    <el-select
+                        v-model="personaFields.attentionPreference.likedTopics"
+                        multiple
+                        filterable
+                        allow-create
+                        default-first-option
+                        placeholder="输入后回车，如：技术、游戏"
+                        style="width: 100%"
+                    />
+                  </el-form-item>
+                </el-col>
+                <el-col :span="12">
+                  <el-form-item label="回避的话题">
+                    <el-select
+                        v-model="personaFields.attentionPreference.avoidedTopics"
+                        multiple
+                        filterable
+                        allow-create
+                        default-first-option
+                        placeholder="输入后回车，如：政治、引战"
+                        style="width: 100%"
+                    />
+                  </el-form-item>
+                </el-col>
+              </el-row>
+
+              <el-divider content-position="left">7. 群聊约束与情绪配置</el-divider>
+              <el-form-item label="群聊约束">
+                <el-input
+                    v-model="personaFields.groupChatConstraints"
+                    type="textarea"
+                    :rows="2"
+                    placeholder="群聊中的特殊约束，例如：发言从简，宁缺毋滥；话题冷却期不主动凑热闹"
+                />
+              </el-form-item>
+              <el-row :gutter="16">
+                <el-col :span="8">
+                  <el-form-item label="基线情绪">
+                    <el-input v-model="personaFields.emotionConfig.defaultLabel" placeholder="如：平静"/>
+                  </el-form-item>
+                </el-col>
+                <el-col :span="8">
+                  <el-form-item label="情绪敏感度">
+                    <el-input-number v-model="personaFields.emotionConfig.sensitivity" :min="0" :max="5" :step="0.1"
+                                     style="width: 100%"/>
+                  </el-form-item>
+                </el-col>
+                <el-col :span="8">
+                  <el-form-item label="衰减半衰期(h)">
+                    <el-input-number v-model="personaFields.emotionConfig.decayHalfLifeHours" :min="1" :max="168"
+                                     style="width: 100%"/>
+                  </el-form-item>
+                </el-col>
+              </el-row>
+              <el-form-item label="自定义情绪词汇">
+                <el-select
+                    v-model="personaFields.emotionConfig.vocabularies"
+                    multiple
+                    filterable
+                    allow-create
+                    default-first-option
+                    placeholder="留空则使用系统内置八种情绪词汇"
+                    style="width: 100%"
+                />
+              </el-form-item>
+              <el-form-item label="情绪语义线索">
+                <el-select
+                    v-model="personaFields.emotionConfig.semanticCues"
+                    multiple
+                    filterable
+                    allow-create
+                    default-first-option
+                    placeholder="输入触发情绪波动或回弹的语义线索，回车添加"
+                    style="width: 100%"
+                />
+              </el-form-item>
+
+              <el-collapse style="margin-top: 12px">
+                <el-collapse-item title="高级：预览 / 直接编辑原始 JSON" name="rawJson">
+                  <el-input v-model="rawJsonPreview" type="textarea" :rows="10" @change="applyRawJson"/>
+                </el-collapse-item>
+              </el-collapse>
             </el-form>
           </el-tab-pane>
 
@@ -157,7 +341,7 @@
 </template>
 
 <script setup lang="ts">
-import {onMounted, reactive, ref} from 'vue'
+import {computed, onMounted, reactive, ref} from 'vue'
 import {ElMessage, ElMessageBox} from 'element-plus'
 import VersionPublishDialog from '@/components/VersionPublishDialog.vue'
 import {
@@ -167,6 +351,18 @@ import {
   type PersonaSummary,
   type VersionItem,
 } from '@/api/capability'
+
+interface VariantItem {
+  variantId: string
+  text: string
+  weight: number
+}
+
+interface ExampleItem {
+  scenario: string
+  bad: string
+  good: string
+}
 
 const personas = ref<PersonaSummary[]>([])
 const currentId = ref<number | null>(null)
@@ -179,6 +375,199 @@ const detailForm = reactive({
   versionNo: 1,
   definitionJson: '{}',
 })
+
+const personaFields = reactive({
+  basicInfo: {
+    gender: '未设定',
+    age: '不详',
+  },
+  selfSetting: '',
+  personalityTraits: {
+    text: '',
+    variants: [] as VariantItem[],
+  },
+  boundaryExamples: [] as string[],
+  examples: [] as ExampleItem[],
+  attentionPreference: {
+    talkativity: 50,
+    proactivity: 50,
+    interjectionTendency: 30,
+    likedTopics: [] as string[],
+    avoidedTopics: [] as string[],
+  },
+  groupChatConstraints: '',
+  emotionConfig: {
+    defaultLabel: '平静',
+    sensitivity: 1.0,
+    decayHalfLifeHours: 24,
+    vocabularies: [] as string[],
+    semanticCues: [] as string[],
+  },
+})
+
+const extraRootFields = ref<Record<string, any>>({})
+const extraEmotionFields = ref<Record<string, any>>({})
+
+function normalizePct(val: unknown, fallback: number): number {
+  const num = Number(val)
+  if (!Number.isFinite(num)) return fallback
+  if (num > 0 && num <= 1) return Math.round(num * 100)
+  return Math.max(0, Math.min(100, Math.round(num)))
+}
+
+function parseDefinitionToForm(jsonStr: string) {
+  let root: Record<string, any> = {}
+  try {
+    root = JSON.parse(jsonStr || '{}') || {}
+  } catch {
+    root = {}
+  }
+
+  const {
+    basicInfo,
+    selfSetting,
+    personalityTraits,
+    boundaryExamples,
+    forbiddenPatterns,
+    examples,
+    attentionPreference,
+    groupChatConstraints,
+    emotionConfig,
+    ...restRoot
+  } = root
+  extraRootFields.value = restRoot
+
+  personaFields.basicInfo.gender = basicInfo?.gender ?? '未设定'
+  personaFields.basicInfo.age = basicInfo?.age ?? '不详'
+  personaFields.selfSetting = typeof selfSetting === 'string' ? selfSetting : ''
+
+  personaFields.personalityTraits.text = personalityTraits?.text ?? ''
+  const rawVariants = Array.isArray(personalityTraits?.variants) ? personalityTraits.variants : []
+  if (rawVariants.length > 0) {
+    personaFields.personalityTraits.variants = rawVariants.map((v: any) => ({
+      variantId: String(v?.variantId ?? ''),
+      text: String(v?.text ?? ''),
+      weight: Number.isFinite(Number(v?.weight)) ? Number(v.weight) : 1,
+    }))
+  } else if (Array.isArray(personalityTraits?.catchphrases) && personalityTraits.catchphrases.length > 0) {
+    personaFields.personalityTraits.variants = personalityTraits.catchphrases
+        .filter((p: any) => typeof p === 'string' && p.trim())
+        .map((p: string, i: number) => ({
+          variantId: `catchphrase_${i + 1}`,
+          text: p,
+          weight: 1,
+        }))
+  } else {
+    personaFields.personalityTraits.variants = []
+  }
+
+  const rawBoundaries = Array.isArray(boundaryExamples)
+      ? boundaryExamples
+      : Array.isArray(forbiddenPatterns)
+          ? forbiddenPatterns
+          : []
+  personaFields.boundaryExamples = rawBoundaries.map((x: any) => String(x))
+
+  personaFields.examples = Array.isArray(examples)
+      ? examples.map((ex: any) => ({
+        scenario: String(ex?.scenario ?? ''),
+        bad: String(ex?.bad ?? ''),
+        good: String(ex?.good ?? ''),
+      }))
+      : []
+
+  const att = attentionPreference || {}
+  personaFields.attentionPreference.talkativity = normalizePct(att.talkativity, 50)
+  personaFields.attentionPreference.proactivity = normalizePct(att.proactivity ?? att.proactiveness, 50)
+  personaFields.attentionPreference.interjectionTendency = normalizePct(att.interjectionTendency, 30)
+  const liked = Array.isArray(att.likedTopics) ? att.likedTopics : Array.isArray(att.topicSensitivity) ? att.topicSensitivity : []
+  personaFields.attentionPreference.likedTopics = liked.map((x: any) => String(x))
+  personaFields.attentionPreference.avoidedTopics = Array.isArray(att.avoidedTopics)
+      ? att.avoidedTopics.map((x: any) => String(x))
+      : []
+
+  personaFields.groupChatConstraints = typeof groupChatConstraints === 'string' ? groupChatConstraints : ''
+
+  const emo = emotionConfig || {}
+  const {defaultLabel, baseLabel, sensitivity, decayHalfLifeHours, vocabularies, semanticCues, ...restEmo} = emo
+  extraEmotionFields.value = restEmo
+  personaFields.emotionConfig.defaultLabel = defaultLabel ?? baseLabel ?? '平静'
+  personaFields.emotionConfig.sensitivity = Number.isFinite(Number(sensitivity)) ? Number(sensitivity) : 1.0
+  personaFields.emotionConfig.decayHalfLifeHours = Number.isFinite(Number(decayHalfLifeHours))
+      ? Number(decayHalfLifeHours)
+      : 24
+  personaFields.emotionConfig.vocabularies = Array.isArray(vocabularies) ? vocabularies.map((x: any) => String(x)) : []
+  personaFields.emotionConfig.semanticCues = Array.isArray(semanticCues) ? semanticCues.map((x: any) => String(x)) : []
+}
+
+function serializeFormToDefinition(): string {
+  const payload = {
+    ...extraRootFields.value,
+    basicInfo: {
+      name: detailForm.name.trim(),
+      gender: personaFields.basicInfo.gender.trim() || '未设定',
+      age: personaFields.basicInfo.age.trim() || '不详',
+    },
+    selfSetting: personaFields.selfSetting,
+    personalityTraits: {
+      text: personaFields.personalityTraits.text,
+      variants: personaFields.personalityTraits.variants
+          .filter((v) => v.variantId.trim() || v.text.trim())
+          .map((v, idx) => ({
+            variantId: v.variantId.trim() || `variant_${idx + 1}`,
+            text: v.text,
+            weight: Number.isFinite(Number(v.weight)) ? Number(v.weight) : 1,
+          })),
+    },
+    boundaryExamples: personaFields.boundaryExamples.filter((x) => x.trim()),
+    examples: personaFields.examples.filter((ex) => ex.scenario.trim() || ex.bad.trim() || ex.good.trim()),
+    attentionPreference: {
+      talkativity: personaFields.attentionPreference.talkativity,
+      proactivity: personaFields.attentionPreference.proactivity,
+      interjectionTendency: personaFields.attentionPreference.interjectionTendency,
+      likedTopics: personaFields.attentionPreference.likedTopics,
+      avoidedTopics: personaFields.attentionPreference.avoidedTopics,
+    },
+    groupChatConstraints: personaFields.groupChatConstraints,
+    emotionConfig: {
+      ...extraEmotionFields.value,
+      defaultLabel: personaFields.emotionConfig.defaultLabel.trim() || '平静',
+      sensitivity: personaFields.emotionConfig.sensitivity,
+      decayHalfLifeHours: personaFields.emotionConfig.decayHalfLifeHours,
+      vocabularies: personaFields.emotionConfig.vocabularies,
+      semanticCues: personaFields.emotionConfig.semanticCues,
+    },
+  }
+  return JSON.stringify(payload, null, 2)
+}
+
+const rawJsonPreview = computed({
+  get: () => serializeFormToDefinition(),
+  set: (val: string) => {
+    detailForm.definitionJson = val
+  },
+})
+
+function applyRawJson(val: string) {
+  try {
+    JSON.parse(val)
+    parseDefinitionToForm(val)
+  } catch {
+    ElMessage.warning('JSON 格式有误，请检查括号与引号')
+  }
+}
+
+function addVariant() {
+  personaFields.personalityTraits.variants.push({
+    variantId: `v_${personaFields.personalityTraits.variants.length + 1}`,
+    text: '',
+    weight: 1,
+  })
+}
+
+function addExample() {
+  personaFields.examples.push({scenario: '', bad: '', good: ''})
+}
 
 const bindings = reactive<{ boundGroups: any[]; histories: any[] }>({boundGroups: [], histories: []})
 const proposals = ref<PersonaProposalItem[]>([])
@@ -220,6 +609,7 @@ async function loadDetail(id: number) {
   detailForm.isDefault = detail.isDefault
   detailForm.versionNo = detail.versionNo
   detailForm.definitionJson = detail.definitionJson
+  parseDefinitionToForm(detail.definitionJson)
   bindings.boundGroups = bind.boundGroups
   bindings.histories = bind.histories
   proposals.value = props
@@ -233,27 +623,37 @@ function createNew() {
   detailForm.name = ''
   detailForm.isDefault = false
   detailForm.versionNo = 1
-  detailForm.definitionJson = JSON.stringify(
-      {
-        basicInfo: {},
-        selfSetting: '',
-        expressionStyle: {variants: []},
-        forbiddenPatterns: [],
-        examples: [],
-        attentionPreference: {talkativity: 50, proactiveness: 50, interjectionTendency: 30},
-        groupExperience: {},
-        emotionConfig: {baseLabel: 'calm', sensitivity: 50},
-      },
-      null,
-      2,
-  )
+  const defaultDef = JSON.stringify({
+    basicInfo: {name: '', gender: '未设定', age: '不详'},
+    selfSetting: '',
+    personalityTraits: {text: '', variants: []},
+    boundaryExamples: [],
+    examples: [],
+    attentionPreference: {
+      talkativity: 50,
+      proactivity: 50,
+      interjectionTendency: 30,
+      likedTopics: [],
+      avoidedTopics: [],
+    },
+    groupChatConstraints: '',
+    emotionConfig: {defaultLabel: '平静', sensitivity: 1.0, decayHalfLifeHours: 24, vocabularies: [], semanticCues: []},
+  })
+  detailForm.definitionJson = defaultDef
+  parseDefinitionToForm(defaultDef)
 }
 
 async function saveDraft() {
+  if (!detailForm.name.trim()) {
+    ElMessage.warning('请填写人格名称')
+    return
+  }
+  const definitionJson = serializeFormToDefinition()
+  detailForm.definitionJson = definitionJson
   if (creating.value) {
     const res = await personaApi.createDraft({
-      name: detailForm.name,
-      definitionJson: detailForm.definitionJson,
+      name: detailForm.name.trim(),
+      definitionJson,
       isDefault: detailForm.isDefault,
     })
     creating.value = false
@@ -261,8 +661,8 @@ async function saveDraft() {
     ElMessage.success('人格草稿已创建')
   } else if (currentId.value) {
     await personaApi.saveDraft(currentId.value, {
-      name: detailForm.name,
-      definitionJson: detailForm.definitionJson,
+      name: detailForm.name.trim(),
+      definitionJson,
       isDefault: detailForm.isDefault,
     })
     ElMessage.success('人格草稿已保存')
@@ -354,5 +754,44 @@ onMounted(load)
 .sub-title {
   font-weight: 600;
   margin-bottom: 8px;
+}
+
+.persona-form {
+  max-width: 820px;
+}
+
+.field-hint {
+  margin-left: 10px;
+  font-size: 12px;
+  color: #86909c;
+}
+
+.list-editor {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.variant-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.example-card {
+  border: 1px solid #e5e6eb;
+  border-radius: 6px;
+  padding: 10px;
+  background: #fafafa;
+}
+
+.example-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  color: #4e5969;
+  margin-bottom: 6px;
 }
 </style>
