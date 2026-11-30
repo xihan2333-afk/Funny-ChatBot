@@ -122,6 +122,13 @@ public class EffectsExecutor {
     }
 
     private void executeClaimed(EffectsQueueDO effect) {
+        try (cn.edu.scut.chatbot.bootstrap.TraceMdcScope ignored =
+                     cn.edu.scut.chatbot.bootstrap.TraceMdcScope.bind(null, effect.getGroupId(), null)) {
+            executeClaimedInternal(effect);
+        }
+    }
+
+    private void executeClaimedInternal(EffectsQueueDO effect) {
         EffectHandler handler = handlers.get(effect.getKind());
         if (handler == null) {
             log.error("未知 Effect kind（置 failed） errorCode={} kind={}",

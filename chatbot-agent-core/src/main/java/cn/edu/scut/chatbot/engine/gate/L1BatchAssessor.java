@@ -151,6 +151,20 @@ public class L1BatchAssessor {
             return;   // 已被其他批次消化——Effects 同 key 合并的正常结局
         }
 
+        String batchTraceContext = pending.stream()
+                .map(TriggerEventDO::getTraceContext)
+                .filter(tc -> tc != null && !tc.isBlank())
+                .findFirst()
+                .orElse(null);
+
+        try (cn.edu.scut.chatbot.bootstrap.TraceMdcScope ignored =
+                     cn.edu.scut.chatbot.bootstrap.TraceMdcScope.bind(batchTraceContext, groupId, null)) {
+            assessBatch(platform, botId, groupId, pending);
+        }
+    }
+
+    private void assessBatch(String platform, String botId, String groupId, List<TriggerEventDO> pending) {
+
         List<L1AssessmentModel.TriggerDigest> digests = pending.stream()
                 .map(trigger -> new L1AssessmentModel.TriggerDigest(
                         trigger.getDedupKey(), trigger.getEventType(), trigger.getDigest()))

@@ -142,7 +142,9 @@ public class InboundStreamConsumer {
         try {
             // 消费线程只搬运：业务在同群串行泵内执行，等完成（异常则不确认，等重投）
             serialExecutor.submit(envelope.botId(), safeGroupId(envelope), () -> {
-                try {
+                try (cn.edu.scut.chatbot.bootstrap.TraceMdcScope ignored =
+                             cn.edu.scut.chatbot.bootstrap.TraceMdcScope.bind(
+                                     envelope.traceContext(), safeGroupId(envelope), null)) {
                     handler.handle(envelope);
                 } catch (Exception e) {
                     throw new RuntimeException(e);

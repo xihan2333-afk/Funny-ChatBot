@@ -57,19 +57,23 @@ public class StreamDispatcher {
             log.debug("outbox 行已非 pending，跳过投递 outboxId={} status={}", outboxId, outbox.getStatus());
             return;
         }
-        java.time.LocalDateTime now = java.time.LocalDateTime.now(clock);
-        if (outboxMapper.claimForDispatch(outboxId, now) == 0) {
-            return;   // 并发占用失败：其他投递者已领走
-        }
-        try {
-            EventEnvelope envelope = buildOutboundEnvelope(outbox);
-            String envelopeJson = codec.serialize(envelope);
-            gateway.appendEnvelope(outStreamKey, envelopeJson);
-            log.info("出事件投递出流 outboxId={} type={}", outboxId, outbox.getType());
-        } catch (Exception e) {
-            outboxMapper.revertDispatch(outboxId);
-            throw new RetryableException(EngineErrorCodes.OUTBOX_DISPATCH_FAILED,
-                    "出流 XADD 失败（已回退 pending，退避重投）outboxId=" + outboxId, e);
+        try (cn.edu.scut.chatbot.bootstrap.TraceMdcScope ignored =
+                     cn.edu.scut.chatbot.bootstrap.TraceMdcScope.bind(
+                             outbox.getTraceContext(), outbox.getGroupId(), outbox.getTurnId())) {
+            java.time.LocalDateTime now = java.time.LocalDateTime.now(clock);
+            if (outboxMapper.claimForDispatch(outboxId, now) == 0) {
+                return;   // 并发占用失败：其他投递者已领走
+            }
+            try {
+                EventEnvelope envelope = buildOutboundEnvelope(outbox);
+                String envelopeJson = codec.serialize(envelope);
+                gateway.appendEnvelope(outStreamKey, envelopeJson);
+                log.info("出事件投递出流 outboxId={} type={}", outboxId, outbox.getType());
+            } catch (Exception e) {
+                outboxMapper.revertDispatch(outboxId);
+                throw new RetryableException(EngineErrorCodes.OUTBOX_DISPATCH_FAILED,
+                        "出流 XADD 失败（已回退 pending，退避重投）outboxId=" + outboxId, e);
+            }
         }
     }
 

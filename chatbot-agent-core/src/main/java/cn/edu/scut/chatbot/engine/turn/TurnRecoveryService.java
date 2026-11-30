@@ -3,14 +3,18 @@ package cn.edu.scut.chatbot.engine.turn;
 import cn.edu.scut.chatbot.bootstrap.JsonMappers;
 import cn.edu.scut.chatbot.engine.effect.EffectsQueueDO;
 import cn.edu.scut.chatbot.engine.effect.EffectsQueueMapper;
+import cn.edu.scut.chatbot.engine.outbox.OutboxDO;
+import cn.edu.scut.chatbot.engine.outbox.OutboxMapper;
 import cn.edu.scut.chatbot.engine.outbox.OutboxWriter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import javax.annotation.PostConstruct;
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * Turn 崩溃恢复（Code Review C2）：GENERATING 态 Turn 在进程崩溃后（generation Effect 行
@@ -26,6 +30,7 @@ public class TurnRecoveryService {
     private final OutboxWriter outboxWriter;
     private final EffectsQueueMapper effectsQueueMapper;
     private final Clock clock;
+    private OutboxMapper outboxMapper;
 
     public TurnRecoveryService(TurnMapper turnMapper, OutboxWriter outboxWriter,
                                EffectsQueueMapper effectsQueueMapper, Clock clock) {
@@ -33,6 +38,11 @@ public class TurnRecoveryService {
         this.outboxWriter = outboxWriter;
         this.effectsQueueMapper = effectsQueueMapper;
         this.clock = clock;
+    }
+
+    @Autowired(required = false)
+    void setOutboxMapper(OutboxMapper outboxMapper) {
+        this.outboxMapper = outboxMapper;
     }
 
     @PostConstruct
@@ -55,9 +65,29 @@ public class TurnRecoveryService {
                 requeued++;
             }
         }
-        if (requeued > 0) {
-            log.info("Turn 启动恢复：{} 条非终态 Turn 重入 generation Effect", requeued);
+        int dispatchRequeued = recoverPendingOutboxes();
+        if (requeued > 0 || dispatchRequeued > 0) {
+            log.info("Turn 启动恢复：{} 条非终态 Turn 重入 generation Effect，{} 条 pending outbox 重入 dispatch Effect",
+                    requeued, dispatchRequeued);
         }
+    }
+
+    private int recoverPendingOutboxes() {
+        if (outboxMapper == null) {
+            return 0;
+        }
+        List<OutboxDO> pending = outboxMapper.selectPendingAll(200);
+        for (OutboxDO outbox : pending) {
+            EffectsQueueDO dispatch = new EffectsQueueDO();
+            dispatch.setPlatform(outbox.getPlatform());
+            dispatch.setBotId(outbox.getBotId());
+            dispatch.setGroupId(outbox.getGroupId());
+            dispatch.setKind(EffectsQueueDO.KIND_DISPATCH);
+            dispatch.setPayload("{\"outboxId\":" + outbox.getId() + "}");
+            dispatch.setNextRunAt(LocalDateTime.now(clock));
+            effectsQueueMapper.enqueueMerge(dispatch);
+        }
+        return pending.size();
     }
 
     private void reenqueueGeneration(TurnDO turn) {
