@@ -1,7 +1,7 @@
 package cn.edu.scut.chatbot.llm;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import cn.edu.scut.chatbot.llm.gateway.LocalMediaStorage;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -15,31 +15,14 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class LlmConfiguration {
 
-    private static final Logger log = LoggerFactory.getLogger(LlmConfiguration.class);
-
     /**
-     * 转存媒体取字节端口（读方向）：接入层媒体服务是独立部署面，客户端未接入前给占位实现
-     * （返回 null——翻译器跳过该图装载并告警，不阻塞调用）
+     * 本地共享媒体卷读写端口（同时实现 {@code StoredMediaFetcher} 与 {@code StoredMediaStore}），
+     * 从共享媒体卷读取入方向图片字节，并将生图/合成语音产物落盘返回 storedRef。
      */
     @Bean
-    public cn.edu.scut.chatbot.llm.gateway.StoredMediaFetcher storedMediaFetcher() {
-        return storedRef -> {
-            log.debug("媒体字节获取占位实现（接入层客户端未接入） storedRef={}", storedRef);
-            return null;
-        };
-    }
-
-    /**
-     * 转存媒体写端口（写方向）：能力产物字节落存储取 storedRef——占位实现返回 null，
-     * 工具按转存失败降级（不阻塞循环）；接入层客户端接入后换真实现
-     */
-    @Bean
-    public cn.edu.scut.chatbot.llm.gateway.StoredMediaStore storedMediaStore() {
-        return (data, mimeType) -> {
-            log.debug("媒体转存占位实现（接入层客户端未接入） bytes={} mimeType={}",
-                    data == null ? 0 : data.length, mimeType);
-            return null;
-        };
+    public LocalMediaStorage localMediaStorage(
+            @Value("${agent.media.store-root:${ACCESS_MEDIA_STORE_ROOT:./data/media}}") String storeRoot) {
+        return new LocalMediaStorage(storeRoot);
     }
 
 }
