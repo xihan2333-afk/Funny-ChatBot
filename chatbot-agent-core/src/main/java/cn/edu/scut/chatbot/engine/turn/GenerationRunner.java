@@ -247,7 +247,7 @@ public class GenerationRunner {
         SessionManager.InferenceTicket ticket = sessionManager.acquireInference(
                 turn.getPlatform(), turn.getBotId(), turn.getGroupId(),
                 SessionManager.PURPOSE_TURN);
-        try {
+        try (MdcScope mdcScope = bindRunMdc(turn.getGroupId(), turn.getId(), "run-" + turn.getId())) {
             AgentSessionDO session = sessionManager.getOrCreateSession(
                     turn.getPlatform(), turn.getBotId(), turn.getGroupId());
             // Run 前压缩时机：错过 Run 结束时机（压缩失败）的补偿，也是安静档收缩的挂点
@@ -296,7 +296,7 @@ public class GenerationRunner {
         SessionManager.InferenceTicket ticket = sessionManager.acquireInference(
                 task.getPlatform(), task.getBotId(), task.getGroupId(),
                 SessionManager.PURPOSE_LIGHT_TASK);
-        try {
+        try (MdcScope mdcScope = bindRunMdc(task.getGroupId(), null, "task-" + taskId)) {
             AgentSessionDO session = sessionManager.getOrCreateSession(
                     task.getPlatform(), task.getBotId(), task.getGroupId());
             List<cn.edu.scut.chatbot.loop.message.AgentMessage> history =
@@ -365,7 +365,7 @@ public class GenerationRunner {
         SessionManager.InferenceTicket ticket = sessionManager.acquireInference(
                 task.getPlatform(), task.getBotId(), task.getGroupId(),
                 SessionManager.PURPOSE_DELIVERY);
-        try {
+        try (MdcScope mdcScope = bindRunMdc(task.getGroupId(), null, "delivery-" + taskId)) {
             AgentSessionDO session = sessionManager.getOrCreateSession(
                     task.getPlatform(), task.getBotId(), task.getGroupId());
             List<cn.edu.scut.chatbot.loop.message.AgentMessage> history =
@@ -399,6 +399,45 @@ public class GenerationRunner {
             compactAfterRun(session);
         } finally {
             sessionManager.releaseInference(ticket);
+        }
+    }
+
+    /**
+     * 为当前推理线程绑定链路 MDC（traceId / groupId / turnId），退出时清理本次新增键，
+     * 避免虚拟线程或执行器线程复用串味。
+     */
+    private static MdcScope bindRunMdc(String groupId, Long turnId, String traceFallback) {
+        boolean wroteTrace = false;
+        boolean wroteGroup = false;
+        boolean wroteTurn = false;
+        String currentTrace = org.slf4j.MDC.get("traceId");
+        if (currentTrace == null || currentTrace.isBlank()) {
+            org.slf4j.MDC.put("traceId", traceFallback);
+            wroteTrace = true;
+        }
+        if (groupId != null && !groupId.isBlank() && org.slf4j.MDC.get("groupId") == null) {
+            org.slf4j.MDC.put("groupId", groupId);
+            wroteGroup = true;
+        }
+        if (turnId != null && org.slf4j.MDC.get("turnId") == null) {
+            org.slf4j.MDC.put("turnId", String.valueOf(turnId));
+            wroteTurn = true;
+        }
+        return new MdcScope(wroteTrace, wroteGroup, wroteTurn);
+    }
+
+    private record MdcScope(boolean clearTrace, boolean clearGroup, boolean clearTurn) implements AutoCloseable {
+        @Override
+        public void close() {
+            if (clearTrace) {
+                org.slf4j.MDC.remove("traceId");
+            }
+            if (clearGroup) {
+                org.slf4j.MDC.remove("groupId");
+            }
+            if (clearTurn) {
+                org.slf4j.MDC.remove("turnId");
+            }
         }
     }
 
