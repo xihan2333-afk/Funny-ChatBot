@@ -133,9 +133,11 @@ services:
       CHATBOT_ADMIN_INIT_USERNAME: ${CHATBOT_ADMIN_INIT_USERNAME:-admin}
       CHATBOT_ADMIN_INIT_PASSWORD: ${CHATBOT_ADMIN_INIT_PASSWORD:-}
       JAVA_OPTS: "-Xmx1024m -Xms512m -XX:MaxMetaspaceSize=128m -XX:MaxDirectMemorySize=64m -XX:+UseZGC"
+      ACCESS_MEDIA_STORE_ROOT: /data/media
       AGENT_WORKER_ID: "1"
       TZ: Asia/Shanghai
     volumes:
+      - ./volumes/access-layer/media:/data/media
       - ./volumes/agent-core/logs:/app/logs
       - ./otel:/opt/otel:ro
     ports:
