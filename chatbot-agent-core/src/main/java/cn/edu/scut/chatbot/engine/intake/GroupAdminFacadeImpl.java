@@ -104,9 +104,14 @@ public class GroupAdminFacadeImpl implements EngineCommandFacades.EngineGroupAdm
     }
 
     @Override
+    @org.springframework.transaction.annotation.Transactional
     public void setInService(String platform, String botId, String groupId, boolean inService) {
         GroupDO existing = requireGroup(platform, botId, groupId);
         groupMapper.updateInService(existing.getPlatform(), existing.getBotId(), existing.getGroupId(), inService ? 1 : 0);
+        // 新发现的群（DISCOVERED）首次加入服务名单时同步激活为 ACTIVE，否则 IntakeService 仍会视为未服务群忽略消息
+        if (inService && GroupDO.LIFECYCLE_DISCOVERED.equals(existing.getLifecycle())) {
+            groupMapper.updateLifecycle(existing.getPlatform(), existing.getBotId(), existing.getGroupId(), GroupDO.LIFECYCLE_ACTIVE);
+        }
         eventPublisher.publishEvent(new ConfigRefreshedEvent("group", "切换服务名单 " + groupId + " -> " + inService));
     }
 

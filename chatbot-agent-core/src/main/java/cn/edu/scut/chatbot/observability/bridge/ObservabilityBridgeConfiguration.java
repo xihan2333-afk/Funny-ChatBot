@@ -42,14 +42,17 @@ public class ObservabilityBridgeConfiguration {
     public ObservabilityBridgeWiring observabilityBridgeWiring(EngineEventPublisher publisher,
                                                                EngineEventBridgeShell bridgeShell,
                                                                EventBridgeSpanTranslator translator,
-                                                               LoopEventWiring loopEventWiring) {
+                                                               LoopEventWiring loopEventWiring,
+                                                               ObservabilityBootstrap observabilityBootstrap) {
         publisher.addListener(bridgeShell);
         bridgeShell.addBackgroundConsumer(translator);
         loopEventWiring.registerGlobalConsumer(translator);
         // OTLP 日志 appender 装配：全局 OTel 实例（javaagent 在场 = agent 的；缺席 = Bootstrap
         // 自建兜底的；noop 下日志导出为空转）。append 们不配置 openTelemetry 即消费此实例。
         try {
-            io.opentelemetry.api.OpenTelemetry otel = GlobalOpenTelemetry.get();
+            io.opentelemetry.api.OpenTelemetry otel = observabilityBootstrap.getSelfBuiltSdk() != null
+                    ? observabilityBootstrap.getSelfBuiltSdk()
+                    : GlobalOpenTelemetry.get();
             OpenTelemetryAppender.install(otel);
             installNestedOtlpAppenders(otel);
         } catch (Exception installFailure) {

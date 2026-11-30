@@ -83,6 +83,7 @@ services:
     volumes:
       # 媒体转存卷（与协议端共享场景挂同卷，出方向大媒体演进项）
       - ./volumes/access-layer/media:/data/media
+      - ./volumes/access-layer/logs:/app/logs
       - ./otel:/opt/otel:ro
     ports:
       - "8081:8081"
@@ -133,6 +134,7 @@ services:
       AGENT_WORKER_ID: "1"
       TZ: Asia/Shanghai
     volumes:
+      - ./volumes/agent-core/logs:/app/logs
       - ./otel:/opt/otel:ro
     ports:
       - "8080:8080"
