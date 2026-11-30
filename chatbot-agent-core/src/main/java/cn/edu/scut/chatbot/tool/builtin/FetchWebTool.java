@@ -26,9 +26,29 @@ import java.util.regex.Pattern;
 public class FetchWebTool implements AgentTool {
 
     private static final Pattern OG_TITLE = Pattern.compile(
-            "<meta[^>]+property=[\"']og:title[\"'][^>]+content=[\"']([^\"']*)[\"']", Pattern.CASE_INSENSITIVE);
+            "<meta[^>]+property=[\"']og:title[\"'][^>]+content=[\"']([^\"']*)[\"']"
+                    + "|<meta[^>]+content=[\"']([^\"']*)[\"'][^>]+property=[\"']og:title[\"']",
+            Pattern.CASE_INSENSITIVE);
     private static final Pattern OG_DESCRIPTION = Pattern.compile(
-            "<meta[^>]+property=[\"']og:description[\"'][^>]+content=[\"']([^\"']*)[\"']", Pattern.CASE_INSENSITIVE);
+            "<meta[^>]+(?:property=[\"']og:description[\"']|name=[\"']description[\"'])[^>]+content=[\"']([^\"']*)[\"']"
+                    + "|<meta[^>]+content=[\"']([^\"']*)[\"'][^>]+(?:property=[\"']og:description[\"']|name=[\"']description[\"'])",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern HTML_TITLE = Pattern.compile(
+            "(?is)<title[^>]*>(.*?)</title>");
+    private static final Pattern INITIAL_STATE_SCRIPT = Pattern.compile(
+            "(?is)window\\.__INITIAL_STATE__\\s*=\\s*(\\{.*?\\})\\s*;?\\s*</script>");
+    private static final Pattern NEXT_DATA_SCRIPT = Pattern.compile(
+            "(?is)<script[^>]+id=[\"']__NEXT_DATA__[\"'][^>]*>\\s*(\\{.*?\\})\\s*</script>");
+    private static final Pattern LD_JSON_SCRIPT = Pattern.compile(
+            "(?is)<script[^>]+type=[\"']application/ld\\+json[\"'][^>]*>\\s*(\\{.*?\\}|\\[.*?\\])\\s*</script>");
+    private static final java.util.Set<String> SSR_SKIP_KEYS = java.util.Set.of(
+            "appSettings", "launchAppConfig", "routeQuery", "abTest", "abTestInfo",
+            "imageList", "infoList", "avatar", "url", "traceId", "xsec_token",
+            "share_id", "shareRedId", "track_code", "serverTime", "ssr");
+    private static final java.util.Set<String> SSR_TEXT_KEYS = java.util.Set.of(
+            "title", "desc", "description", "content", "text", "summary",
+            "nickName", "nickname", "author", "name", "headline", "articleBody",
+            "noteTitle", "shareTitle");
     private static final Pattern TAG_STRIP = Pattern.compile("<[^>]+>");
     private static final Pattern WHITESPACE = Pattern.compile("\\s+");
 
@@ -173,31 +193,59 @@ public class FetchWebTool implements AgentTool {
     }
 
     /**
-     * 去标签正文（阅读模型输入——og meta 与截断标记不进模型）
+     * 提取可读文本（元信息 + 去标签正文 + SSR 内嵌状态 JSON），供阅读模型归纳。
      */
     private String extractText(String html) {
         if (html == null || html.isBlank()) {
             return "";
         }
+        StringBuilder out = new StringBuilder();
+        String title = firstNonBlankGroup(OG_TITLE, html);
+        if (title == null) {
+            title = firstNonBlankGroup(HTML_TITLE, html);
+        }
+        if (title != null) {
+            out.append("标题：").append(title).append('\n');
+        }
+        String desc = firstNonBlankGroup(OG_DESCRIPTION, html);
+        if (desc != null) {
+            out.append("描述：").append(desc).append('\n');
+        }
+        String ssrText = extractEmbeddedSsrText(html);
+        if (!ssrText.isEmpty()) {
+            out.append("页面数据：").append(ssrText).append('\n');
+        }
         String textOnly = html.replaceAll("(?is)<(script|style)[^>]*>.*?</(script|style)>", " ");
-        return WHITESPACE.matcher(TAG_STRIP.matcher(textOnly).replaceAll(" ")).replaceAll(" ").trim();
+        String stripped = WHITESPACE.matcher(TAG_STRIP.matcher(textOnly).replaceAll(" ")).replaceAll(" ").trim();
+        if (!stripped.isEmpty()) {
+            out.append(stripped);
+        }
+        return out.toString().trim();
     }
 
     /**
-     * 朴素摘要：og:title / og:description 优先，退化为去标签后的首段文本
+     * 朴素摘要：og:title / og:description 优先，退化为 SSR 数据或去标签后的首段文本
      */
     private String summarize(String html) {
         if (html == null || html.isBlank()) {
             return "（空页面）";
         }
         StringBuilder summary = new StringBuilder();
-        Matcher title = OG_TITLE.matcher(html);
-        if (title.find()) {
-            summary.append("标题：").append(title.group(1)).append('\n');
+        String title = firstNonBlankGroup(OG_TITLE, html);
+        if (title == null) {
+            title = firstNonBlankGroup(HTML_TITLE, html);
         }
-        Matcher description = OG_DESCRIPTION.matcher(html);
-        if (description.find()) {
-            summary.append("描述：").append(description.group(1)).append('\n');
+        if (title != null) {
+            summary.append("标题：").append(title).append('\n');
+        }
+        String description = firstNonBlankGroup(OG_DESCRIPTION, html);
+        if (description != null) {
+            summary.append("描述：").append(description).append('\n');
+        }
+        String ssrText = extractEmbeddedSsrText(html);
+        if (!ssrText.isEmpty()) {
+            String ssrPart = ssrText.length() > 600 ? ssrText.substring(0, 600) + "…" : ssrText;
+            summary.append("内容：").append(ssrPart).append('\n');
         }
         // 正文首段启发式：去 script/style 后去标签、压缩空白、取前 600 字符
         String textOnly = html.replaceAll("(?is)<(script|style)[^>]*>.*?</(script|style)>", " ");
@@ -206,6 +254,75 @@ public class FetchWebTool implements AgentTool {
             String firstPart = stripped.length() > 600 ? stripped.substring(0, 600) + "…" : stripped;
             summary.append("正文节选：").append(firstPart);
         }
-        return summary.length() == 0 ? "（页面无可提取文本）" : summary.toString();
+        return summary.length() == 0 ? "（页面无可提取文本）" : summary.toString().trim();
+    }
+
+    private String firstNonBlankGroup(Pattern pattern, String html) {
+        Matcher matcher = pattern.matcher(html);
+        if (!matcher.find()) {
+            return null;
+        }
+        for (int i = 1; i <= matcher.groupCount(); i++) {
+            String g = matcher.group(i);
+            if (g != null && !g.isBlank()) {
+                return g.trim();
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 提取现代 SSR 站点（小红书、Next.js、JSON-LD 等）内嵌在 script 中的结构化可读文本
+     */
+    private String extractEmbeddedSsrText(String html) {
+        StringBuilder collected = new StringBuilder();
+        for (Pattern pattern : java.util.List.of(INITIAL_STATE_SCRIPT, NEXT_DATA_SCRIPT, LD_JSON_SCRIPT)) {
+            Matcher matcher = pattern.matcher(html);
+            while (matcher.find() && collected.length() < 3000) {
+                String rawJson = matcher.group(1);
+                if (rawJson == null || rawJson.isBlank()) {
+                    continue;
+                }
+                try {
+                    String sanitized = rawJson.replaceAll("(?<=[:,\\[])\\s*undefined\\b", "null");
+                    JsonNode root = cn.edu.scut.chatbot.bootstrap.JsonMappers.shared().readTree(sanitized);
+                    collectSsrText(root, "", collected);
+                } catch (Exception ignored) {
+                    // 非标准 JSON 片段安静跳过，不影响正文抽取
+                }
+            }
+        }
+        return collected.toString().trim();
+    }
+
+    private void collectSsrText(JsonNode node, String fieldName, StringBuilder out) {
+        if (node == null || out.length() >= 3000) {
+            return;
+        }
+        if (SSR_SKIP_KEYS.contains(fieldName)) {
+            return;
+        }
+        if (node.isObject()) {
+            var fields = node.fields();
+            while (fields.hasNext() && out.length() < 3000) {
+                var entry = fields.next();
+                collectSsrText(entry.getValue(), entry.getKey(), out);
+            }
+        } else if (node.isArray()) {
+            for (JsonNode item : node) {
+                if (out.length() >= 3000) {
+                    break;
+                }
+                collectSsrText(item, fieldName, out);
+            }
+        } else if (node.isTextual() && SSR_TEXT_KEYS.contains(fieldName)) {
+            String val = WHITESPACE.matcher(node.asText()).replaceAll(" ").trim();
+            if (!val.isEmpty() && !val.startsWith("http://") && !val.startsWith("https://")) {
+                if (out.length() > 0) {
+                    out.append('\n');
+                }
+                out.append(fieldName).append("：").append(val);
+            }
+        }
     }
 }

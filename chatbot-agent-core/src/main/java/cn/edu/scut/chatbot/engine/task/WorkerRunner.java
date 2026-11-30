@@ -220,6 +220,9 @@ public class WorkerRunner {
         return text == null ? "" : text.replace("\"", "'").replace("\n", " ");
     }
 
+    private static final java.time.format.DateTimeFormatter RUNTIME_TIME_FORMAT =
+            java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss xxx");
+
     /**
      * 现注区注入副本（transformContext 三纪律：改动只作用于副本）
      */
@@ -227,9 +230,10 @@ public class WorkerRunner {
             List<cn.edu.scut.chatbot.loop.message.AgentMessage> messages) {
         List<cn.edu.scut.chatbot.loop.message.AgentMessage> augmented =
                 new ArrayList<>(messages);
+        String nowText = java.time.ZonedDateTime.now(clock).format(RUNTIME_TIME_FORMAT);
         augmented.add(new SystemNote(Long.toUnsignedString(idGenerator.nextId()),
                 clock.instant(), 50, "task-runtime", "runtime-note",
-                "[系统现注] 当前时间：" + clock.instant()));
+                "[系统现注] 当前时间：" + nowText));
         return augmented;
     }
 

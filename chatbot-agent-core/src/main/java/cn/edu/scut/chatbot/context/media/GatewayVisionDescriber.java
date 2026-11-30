@@ -24,7 +24,7 @@ public class GatewayVisionDescriber implements VisionDescriber {
     private static final Logger log = LoggerFactory.getLogger(GatewayVisionDescriber.class);
 
     private static final GenerationParams DESCRIBE_PARAMS =
-            new GenerationParams(0.3, 256, false, Map.of());
+            new GenerationParams(0.3, 2048, false, Map.of());
 
     private final ModelGateway gateway;
 
@@ -46,6 +46,8 @@ public class GatewayVisionDescriber implements VisionDescriber {
             if (!result.failed() && result.text() != null && !result.text().isBlank()) {
                 return result.text();
             }
+            log.warn("视觉描述未获取有效文本（投影降级占位行） mediaRef={} failed={} errorCode={} errorMessage={}",
+                    mediaRef, result.failed(), result.errorCode(), result.errorMessage());
         } catch (Exception e) {
             log.warn("视觉描述调用失败（投影降级占位行） mediaRef={}", mediaRef, e);
         }

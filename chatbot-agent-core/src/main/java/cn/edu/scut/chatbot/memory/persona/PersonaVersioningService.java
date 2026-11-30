@@ -37,6 +37,7 @@ public class PersonaVersioningService {
         int nextVersion = nextVersionNo(personaId);
         personaMapper.insertPersonaVersion(personaId, nextVersion, snapshotOf(persona));
         persona.setVersionNo(nextVersion);
+        persona.setStatus("published");
         personaMapper.updatePersona(persona);
         eventPublisher.publishEvent(
                 new cn.edu.scut.chatbot.tool.registry.ToolRegistry.ConfigRefreshEvent(

@@ -81,10 +81,19 @@ public class TraceQueryServiceImpl implements TraceQueryService {
             SearchResponse<Void> resp = esClient.search(s -> s
                             .index(TRACES_INDEX)
                             .query(q -> q.bool(b -> {
-                                termAnyIfPresent(b, filter.platform(), "attributes.chatbot.group.platform", "Attributes.chatbot.group.platform");
-                                termAnyIfPresent(b, filter.botId(), "attributes.chatbot.group.bot_id", "Attributes.chatbot.group.bot_id");
-                                termAnyIfPresent(b, filter.groupId(), "attributes.chatbot.group_id", "Attributes.chatbot.group_id");
-                                termAnyIfPresent(b, filter.slotCode(), "attributes.chatbot.slot", "Attributes.chatbot.slot");
+                                termAnyIfPresent(b, filter.platform(),
+                                        "attributes.chatbot.group.platform.keyword", "Attributes.chatbot.group.platform.keyword",
+                                        "attributes.chatbot.group.platform", "Attributes.chatbot.group.platform");
+                                termAnyIfPresent(b, filter.botId(),
+                                        "attributes.chatbot.group.bot_id.keyword", "Attributes.chatbot.group.bot_id.keyword",
+                                        "attributes.chatbot.group.bot_id", "Attributes.chatbot.group.bot_id");
+                                termAnyIfPresent(b, filter.groupId(),
+                                        "attributes.chatbot.group.group_id.keyword", "Attributes.chatbot.group.group_id.keyword",
+                                        "attributes.chatbot.group.group_id", "Attributes.chatbot.group.group_id",
+                                        "attributes.chatbot.group_id", "Attributes.chatbot.group_id");
+                                termAnyIfPresent(b, filter.slotCode(),
+                                        "attributes.chatbot.slot.keyword", "Attributes.chatbot.slot.keyword",
+                                        "attributes.chatbot.slot", "Attributes.chatbot.slot");
                                 if (filter.fromMillis() != null || filter.toMillis() != null) {
                                     b.filter(f -> f.bool(rb -> rb
                                             .should(sh -> sh.range(r -> {

@@ -3,6 +3,8 @@ package cn.edu.scut.chatbot.context.media;
 import cn.edu.scut.chatbot.loop.message.AgentMessage;
 import cn.edu.scut.chatbot.loop.message.AssistantMessage;
 import cn.edu.scut.chatbot.management.PageResult;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -15,12 +17,13 @@ import java.util.concurrent.ConcurrentHashMap;
  * 表情包指纹映射库（群级"指纹→描述文本"，视觉描述未就绪投占位行）、普通图片锚定区内投原图
  * 滚出后投描述行、Agent 自发图只留自述行。降级只随压缩发生（两次压缩间投影形态不变——
  * 由调用方在压缩时点调用 rebuildDescriptions，投影本身无副作用）。
- *
- * <p>持久化与管理面归 2.7/2.3（挂点已预留：correctFingerprint 即管理入口形态）；
- * 当前以进程内映射承载（第一版既定口径）。
  */
 @Component
 public class MediaProjector {
+
+    private static final Logger log = LoggerFactory.getLogger("agent.media");
+    private static final String SOURCE_PLACEHOLDER = "placeholder";
+    private static final String PLACEHOLDER_DESC = "[描述未就绪]";
 
     /**
      * 表情包指纹 → 描述文本（群级映射库；管理员可修正——2.7 门面挂接）
@@ -53,6 +56,23 @@ public class MediaProjector {
         this.visionDescriber = visionDescriber;
     }
 
+    /**
+     * 判断该群下指定指纹是否已登记为表情包映射（内存缓存或数据库命中）
+     */
+    public boolean isKnownEmoji(String platform, String botId, String groupId, String fingerprint) {
+        if (fingerprint == null || fingerprint.isBlank()) {
+            return false;
+        }
+        String p = platform != null && !platform.isBlank() ? platform : "default";
+        String b = botId != null && !botId.isBlank() ? botId : "default";
+        String g = groupId != null && !groupId.isBlank() ? groupId : "default";
+        if (emojiFingerprints.containsKey(cacheKey(p, b, g, fingerprint))) {
+            return true;
+        }
+        return emojiMappingMapper != null
+                && emojiMappingMapper.selectByGroupFingerprint(p, b, g, fingerprint) != null;
+    }
+
     public String projectEmoji(String fingerprint) {
         return projectEmoji("default", "default", "default", fingerprint);
     }
@@ -61,34 +81,67 @@ public class MediaProjector {
      * 表情包投影（群三元组隔离 + MySQL 事实源 + 内存缓存同步）
      */
     public String projectEmoji(String platform, String botId, String groupId, String fingerprint) {
-        String cacheKey = cacheKey(platform, botId, groupId, fingerprint);
+        return projectEmoji(platform, botId, groupId, fingerprint, fingerprint);
+    }
+
+    /**
+     * 表情包投影（指纹与视觉描述媒体引用分离：fingerprint 入库检索，mediaRef 供视觉模型识别）
+     */
+    public String projectEmoji(String platform, String botId, String groupId,
+                               String fingerprint, String mediaRef) {
+        String p = platform != null && !platform.isBlank() ? platform : "default";
+        String b = botId != null && !botId.isBlank() ? botId : "default";
+        String g = groupId != null && !groupId.isBlank() ? groupId : "default";
+        String cacheKey = cacheKey(p, b, g, fingerprint);
         String description = emojiFingerprints.get(cacheKey);
-        if (description == null && emojiMappingMapper != null) {
-            EmojiMappingDO row = emojiMappingMapper.selectByGroupFingerprint(platform, botId, groupId, fingerprint);
-            if (row != null && row.getDescription() != null) {
-                description = row.getDescription();
+        if (description != null) {
+            log.info("表情包映射命中内存缓存：platform={} botId={} groupId={} fingerprint={}",
+                    p, b, g, fingerprint);
+            return "[表情包：" + delimited(description) + "]";
+        }
+        EmojiMappingDO existing = null;
+        if (emojiMappingMapper != null) {
+            existing = emojiMappingMapper.selectByGroupFingerprint(p, b, g, fingerprint);
+            if (existing != null && existing.getDescription() != null
+                    && !SOURCE_PLACEHOLDER.equals(existing.getSource())) {
+                description = existing.getDescription();
                 emojiFingerprints.put(cacheKey, description);
+                log.info("表情包映射命中数据库：platform={} botId={} groupId={} fingerprint={} source={}",
+                        p, b, g, fingerprint, existing.getSource());
+                return "[表情包：" + delimited(description) + "]";
             }
         }
-        if (description == null) {
-            description = visionDescriber.describe(fingerprint);
-            if (description != null) {
-                emojiFingerprints.put(cacheKey, description);
-                if (emojiMappingMapper != null) {
-                    EmojiMappingDO row = new EmojiMappingDO();
-                    row.setPlatform(platform);
-                    row.setBotId(botId);
-                    row.setGroupId(groupId);
-                    row.setFingerprint(fingerprint);
-                    row.setDescription(description);
-                    row.setSource("vision");
-                    emojiMappingMapper.upsert(row);
-                }
+        String visionInput = (mediaRef != null && !mediaRef.isBlank()) ? mediaRef : fingerprint;
+        description = visionInput != null ? visionDescriber.describe(visionInput) : null;
+        if (description != null && !description.isBlank()) {
+            emojiFingerprints.put(cacheKey, description);
+            if (emojiMappingMapper != null) {
+                EmojiMappingDO row = new EmojiMappingDO();
+                row.setPlatform(p);
+                row.setBotId(b);
+                row.setGroupId(g);
+                row.setFingerprint(fingerprint);
+                row.setDescription(description);
+                row.setSource("vision");
+                emojiMappingMapper.upsert(row);
             }
+            log.info("表情包视觉识别并入库：platform={} botId={} groupId={} fingerprint={} desc={}",
+                    p, b, g, fingerprint, description);
+            return "[表情包：" + delimited(description) + "]";
         }
-        return description != null
-                ? "[表情包：" + delimited(description) + "]"
-                : "[表情包：描述未就绪，占位行]";
+        if (emojiMappingMapper != null && existing == null) {
+            EmojiMappingDO row = new EmojiMappingDO();
+            row.setPlatform(p);
+            row.setBotId(b);
+            row.setGroupId(g);
+            row.setFingerprint(fingerprint);
+            row.setDescription(PLACEHOLDER_DESC);
+            row.setSource(SOURCE_PLACEHOLDER);
+            emojiMappingMapper.upsert(row);
+        }
+        log.info("表情包处理未获取视觉描述，已记录占位映射：platform={} botId={} groupId={} fingerprint={} mediaRef={}",
+                p, b, g, fingerprint, mediaRef);
+        return "[表情包：描述未就绪，占位行]";
     }
 
     public PageResult<EmojiMappingView> listEmojis(String platform, String botId, String groupId,

@@ -42,6 +42,12 @@ public class TranscriptIntakeWriter {
     private final IdGenerator idGenerator;
     private final Clock clock;
     private final cn.edu.scut.chatbot.context.link.LinkPrefetcher linkPrefetcher;
+    private cn.edu.scut.chatbot.context.media.MediaProjector mediaProjector;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setMediaProjector(cn.edu.scut.chatbot.context.media.MediaProjector mediaProjector) {
+        this.mediaProjector = mediaProjector;
+    }
 
     public TranscriptIntakeWriter(SessionManager sessionManager,
                                   IdGenerator idGenerator,
@@ -158,6 +164,7 @@ public class TranscriptIntakeWriter {
 
     private UserMessage toUserMessage(EventEnvelope envelope, GroupMessagePayload payload) {
         List<MessagePart> truncated = new ArrayList<>(payload.parts().size());
+        processInboundStickers(envelope, payload.parts());
         for (MessagePart part : payload.parts()) {
             if (part instanceof TextPart textPart && textPart.text() != null) {
                 truncated.add(new TextPart(TextPart.TYPE_TEXT,
@@ -172,6 +179,36 @@ public class TranscriptIntakeWriter {
                 occurredAt(envelope), WEIGHT_USER, sourceRef(envelope),
                 payload.sender() != null ? payload.sender().userId() : null,
                 truncated);
+    }
+
+    /**
+     * 入方向表情包识别与入库：接入层在 extension["ext.qq.sticker_files"] 标出表情包文件名，
+     * 此处立即触发 MediaProjector 映射与日志记录（不依赖是否触发 Turn 发言）。
+     */
+    private void processInboundStickers(EventEnvelope envelope, List<MessagePart> parts) {
+        if (mediaProjector == null || envelope.extension() == null) {
+            return;
+        }
+        String raw = envelope.extension().get("ext.qq.sticker_files");
+        if (raw == null || raw.isBlank()) {
+            return;
+        }
+        java.util.Set<String> stickerFiles = new java.util.HashSet<>(
+                java.util.Arrays.asList(raw.split(",")));
+        for (MessagePart part : parts) {
+            if (part instanceof cn.edu.scut.chatbot.contract.message.ImagePart img
+                    && img.fileName() != null && stickerFiles.contains(img.fileName())) {
+                String mediaRef = img.storedRef() != null ? img.storedRef() : img.originalUrl();
+                try {
+                    mediaProjector.projectEmoji(envelope.platform(), envelope.botId(),
+                            envelope.groupId(), img.fileName(), mediaRef);
+                } catch (Exception e) {
+                    // 表情包映射失败不阻断入方向消息落转录
+                    org.slf4j.LoggerFactory.getLogger(TranscriptIntakeWriter.class)
+                            .warn("入方向表情包映射失败 fingerprint={}", img.fileName(), e);
+                }
+            }
+        }
     }
 
     private EventEntry toMemberEventEntry(EventEnvelope envelope, MemberEventPayload payload) {
