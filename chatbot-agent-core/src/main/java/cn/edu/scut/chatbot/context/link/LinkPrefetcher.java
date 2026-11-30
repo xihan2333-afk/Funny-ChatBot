@@ -266,9 +266,11 @@ public class LinkPrefetcher {
     private String normalize(String url) {
         try {
             URI uri = URI.create(url);
+            String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase() : "";
+            String host = uri.getHost() != null ? uri.getHost().toLowerCase() : "";
             String path = uri.getPath() == null ? "" : uri.getPath().replaceAll("/$", "");
-            return (uri.getScheme() + "://" + uri.getHost() + path
-                    + (uri.getQuery() != null ? "?" + uri.getQuery() : "")).toLowerCase();
+            return scheme + "://" + host + path
+                    + (uri.getQuery() != null ? "?" + uri.getQuery() : "");
         } catch (Exception e) {
             return url;
         }

@@ -68,4 +68,31 @@ class FetchWebToolTest extends Specification {
         result.isError()
         0 * gateway._
     }
+
+    def "SSR内嵌状态页（如小红书__INITIAL_STATE__）能提取标题与正文给阅读模型"() {
+        given:
+        String ssrHtml = """
+            <html><head><title>小红书</title></head>
+            <body><div id="app"></div>
+            <script>window.__INITIAL_STATE__={"global":{"appSettings":{"enable":true},"extra":undefined},"note":{"noteData":{"data":{"noteData":{"title":"求推书","desc":"类似于海风失落的血色馈赠","user":{"nickName":"薄巧不要化"}}}}}}</script>
+            </body></html>
+        """.stripIndent()
+        safeFetcher.fetch("https://xhslink.cn/o/1AROAcwt8oS") >> new SafeFetcher.FetchedBody(ssrHtml, false)
+        String capturedPromptInput = null
+        gateway.callOnce("summarize", _, _, _, _) >> { args ->
+            capturedPromptInput = args[3][0].text()
+            return CallOnceResult.success("一篇求推书的小红书笔记", null)
+        }
+
+        when:
+        AgentToolResult result = tool.execute(invocation("https://xhslink.cn/o/1AROAcwt8oS"))
+
+        then:
+        !result.isError()
+        capturedPromptInput != null
+        capturedPromptInput.contains("求推书")
+        capturedPromptInput.contains("类似于海风失落的血色馈赠")
+        capturedPromptInput.contains("薄巧不要化")
+        result.content()[0].text().contains("一篇求推书的小红书笔记")
+    }
 }

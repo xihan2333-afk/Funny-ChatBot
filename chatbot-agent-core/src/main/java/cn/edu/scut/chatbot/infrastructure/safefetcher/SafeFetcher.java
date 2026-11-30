@@ -180,7 +180,10 @@ public class SafeFetcher {
         }
         HttpRequest request = HttpRequest.newBuilder(uri)
                 .timeout(timeout)
-                .header("User-Agent", "FunnyChatBot/1.0")
+                .header("User-Agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) "
+                        + "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1")
+                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
                 .GET()
                 .build();
         return new FetchTarget(uri, request);
