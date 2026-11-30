@@ -99,6 +99,29 @@
         ORDER BY id LIMIT #{limit}
     </select>
 
+    <select id="selectPendingByGroup" resultType="cn.edu.scut.chatbot.engine.outbox.OutboxDO">
+        SELECT id,
+               platform,
+               bot_id        AS botId,
+               group_id      AS groupId,
+               type,
+               payload,
+               turn_id       AS turnId,
+               task_id       AS taskId,
+               trace_context AS traceContext,
+               status,
+               report,
+               error_code    AS errorCode,
+               settled_at    AS settledAt,
+               created_at    AS createdAt
+        FROM outbox
+        WHERE platform = #{platform}
+          AND bot_id = #{botId}
+          AND group_id = #{groupId}
+          AND status = 'pending'
+        ORDER BY id
+    </select>
+
     <update id="claimForDispatch">
         UPDATE outbox
         SET status = 'dispatching'

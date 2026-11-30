@@ -185,6 +185,9 @@ async function load(page = pageData.value.page, pageSize = pageData.value.pageSi
 async function toggleInService(row: GroupListItem, val: boolean) {
   await setGroupInService(row.platform, row.botId, row.groupId, val)
   row.inService = val
+  if (val && row.lifecycle === 'DISCOVERED') {
+    row.lifecycle = 'ACTIVE'
+  }
   ElMessage.success(val ? '已加入服务名单' : '已移出服务名单')
 }
 

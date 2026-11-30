@@ -321,11 +321,27 @@ public class OutboxWriter {
     private String outboundTraceparent(String type, Long turnId) {
         if (turnId != null) {
             String fromTrigger = turnTraceContext(turnId);
-            if (fromTrigger != null) {
+            if (fromTrigger != null && !fromTrigger.isBlank()) {
                 return fromTrigger;
             }
         }
-        return currentTraceparent("outbox:" + type);
+        String fromSpan = currentTraceparent("outbox:" + type);
+        if (fromSpan != null && !fromSpan.isBlank()) {
+            return fromSpan;
+        }
+        // 无 javaagent 兜底：生成合法 W3C traceparent，避免出信封 traceContext 为空被接入层拒收为毒消息
+        return generateFallbackTraceparent();
+    }
+
+    private static String generateFallbackTraceparent() {
+        java.util.UUID uuid = java.util.UUID.randomUUID();
+        String traceId = String.format("%016x%016x", uuid.getMostSignificantBits(), uuid.getLeastSignificantBits());
+        long spanBits = java.util.concurrent.ThreadLocalRandom.current().nextLong();
+        if (spanBits == 0L) {
+            spanBits = 1L;
+        }
+        String spanId = String.format("%016x", spanBits);
+        return "00-" + traceId + "-" + spanId + "-01";
     }
 
     /**
@@ -356,9 +372,14 @@ public class OutboxWriter {
     /**
      * 当前 Span 的 traceparent（无 SDK 时 invalid SpanContext 返回 null——无追踪环境不发假值）
      */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private cn.edu.scut.chatbot.observability.bridge.ObservabilityBootstrap observabilityBootstrap;
+
     private String currentTraceparent(String spanName) {
         try {
-            Tracer tracer = GlobalOpenTelemetry.get().getTracer("chatbot-agent-core");
+            io.opentelemetry.api.OpenTelemetry sdk = observabilityBootstrap != null
+                    ? observabilityBootstrap.getSelfBuiltSdk() : null;
+            Tracer tracer = (sdk != null ? sdk : GlobalOpenTelemetry.get()).getTracer("chatbot-agent-core");
             Span span = tracer.spanBuilder(spanName).startSpan();
             try {
                 io.opentelemetry.api.trace.SpanContext context = span.getSpanContext();

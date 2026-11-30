@@ -4,9 +4,12 @@ import cn.edu.scut.chatbot.bootstrap.SystemParamService;
 import cn.edu.scut.chatbot.contract.error.ErrorCodes;
 import io.opentelemetry.api.GlobalOpenTelemetry;
 import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.exporter.otlp.logs.OtlpGrpcLogRecordExporter;
 import io.opentelemetry.exporter.otlp.trace.OtlpGrpcSpanExporter;
 import io.opentelemetry.sdk.OpenTelemetrySdk;
 import io.opentelemetry.sdk.common.CompletableResultCode;
+import io.opentelemetry.sdk.logs.SdkLoggerProvider;
+import io.opentelemetry.sdk.logs.export.BatchLogRecordProcessor;
 import io.opentelemetry.sdk.trace.SdkTracerProvider;
 import io.opentelemetry.sdk.trace.export.BatchSpanProcessor;
 import io.opentelemetry.sdk.trace.export.SpanExporter;
@@ -42,9 +45,13 @@ public class ObservabilityBootstrap {
     private final SystemParamService systemParamService;
 
     /**
-     * 已注册的自建 provider（应用关闭时 shutdown——BatchSpanProcessor 的批量线程随进程收尾）
+     * 已注册的自建 provider（应用关闭时 shutdown——BatchSpanProcessor / BatchLogRecordProcessor 的批量线程随进程收尾）
      */
     private SdkTracerProvider selfBuiltProvider;
+
+    private SdkLoggerProvider selfBuiltLoggerProvider;
+
+    private io.opentelemetry.api.OpenTelemetry selfBuiltSdk;
 
     public ObservabilityBootstrap(@Value("${observe.otlp-endpoint:}") String otlpEndpoint,
                                   @Value("${observe.otlp-enabled:true}") boolean otlpEnabled,
@@ -59,37 +66,23 @@ public class ObservabilityBootstrap {
     @PostConstruct
     void initialize() {
         try {
-            if (tracerAlreadyInstalled()) {
-                // javaagent 在场（或 IT 测试基建先注册了内存 SDK）——直接用全局实例，不 set
-                log.info("OTel SDK 已在场（javaagent 或测试基建），事件桥复用全局实例");
-                return;
-            }
             if (!otlpEnabled || otlpEndpoint.isBlank()) {
                 // 观测导出关闭：保持全局 noop——事件桥拿到的 Tracer 一律无效 Span（零开销降级）
                 log.info("OTLP 导出未启用（observe.otlp-enabled={}，endpoint 已{}配置），自建 SDK 保持 noop",
                         otlpEnabled, otlpEndpoint.isBlank() ? "未" : "");
                 return;
             }
-            SdkTracerProvider provider = SdkTracerProvider.builder()
-                    .setResource(io.opentelemetry.sdk.resources.Resource.getDefault().merge(
-                            io.opentelemetry.sdk.resources.Resource.create(
-                                    io.opentelemetry.api.common.Attributes.of(
-                                            io.opentelemetry.api.common.AttributeKey.stringKey("service.name"),
-                                            "agent-core"))))
-                    .addSpanProcessor(BatchSpanProcessor.builder(
-                                    new HealthTrackingSpanExporter(
-                                            OtlpGrpcSpanExporter.builder()
-                                                    .setEndpoint(otlpEndpoint)
-                                                    .build(),
-                                            exportHealth))
-                            .build())
-                    .build();
-            OpenTelemetrySdk sdk = OpenTelemetrySdk.builder().setTracerProvider(provider).build();
+            // 注意：绝不能在 GlobalOpenTelemetry.set 之前调用 GlobalOpenTelemetry.get()，
+            // 否则 OTel API 会把全局实例永久锁定为 noop，导致后续 set() 抛 IllegalStateException。
+            // 若 javaagent 或测试基建已在场，set() 会抛 IllegalStateException，捕获后复用即可。
+            OpenTelemetrySdk sdk = buildSdk();
+            selfBuiltProvider = sdk.getSdkTracerProvider();
+            selfBuiltLoggerProvider = sdk.getSdkLoggerProvider();
+            selfBuiltSdk = sdk;
             GlobalOpenTelemetry.set(sdk);
-            selfBuiltProvider = provider;
-            log.info("事件桥自建 OTel SDK 就绪（javaagent 缺席兜底）otlp={}", otlpEndpoint);
+            log.info("事件桥自建 OTel SDK 就绪（javaagent 缺席兜底，含 Trace+Logs）otlp={}", otlpEndpoint);
         } catch (IllegalStateException alreadyInstalled) {
-            log.info("全局 OTel 已被并发注册（javaagent premain 或测试基建），事件桥复用全局实例");
+            log.info("全局 OTel 已被并发注册（javaagent premain 或测试基建），日志导出器将直接使用自建/全局实例");
         } catch (Exception e) {
             // 初始化失败不阻断启动（观测管道缺席不拖垮业务——FR-026）
             log.error("OTel 初始化失败，观测降级 noop errorCode={} traceId=n/a",
@@ -97,27 +90,47 @@ public class ObservabilityBootstrap {
         }
     }
 
+    public io.opentelemetry.api.OpenTelemetry getSelfBuiltSdk() {
+        return selfBuiltSdk;
+    }
+
+    OpenTelemetrySdk buildSdk() {
+        io.opentelemetry.sdk.resources.Resource resource = io.opentelemetry.sdk.resources.Resource.getDefault().merge(
+                io.opentelemetry.sdk.resources.Resource.create(
+                        io.opentelemetry.api.common.Attributes.of(
+                                io.opentelemetry.api.common.AttributeKey.stringKey("service.name"),
+                                "agent-core")));
+        SdkTracerProvider provider = SdkTracerProvider.builder()
+                .setResource(resource)
+                .addSpanProcessor(BatchSpanProcessor.builder(
+                                new HealthTrackingSpanExporter(
+                                        OtlpGrpcSpanExporter.builder()
+                                                .setEndpoint(otlpEndpoint)
+                                                .build(),
+                                        exportHealth))
+                        .build())
+                .build();
+        SdkLoggerProvider loggerProvider = SdkLoggerProvider.builder()
+                .setResource(resource)
+                .addLogRecordProcessor(BatchLogRecordProcessor.builder(
+                                OtlpGrpcLogRecordExporter.builder()
+                                        .setEndpoint(otlpEndpoint)
+                                        .build())
+                        .build())
+                .build();
+        return OpenTelemetrySdk.builder()
+                .setTracerProvider(provider)
+                .setLoggerProvider(loggerProvider)
+                .build();
+    }
+
     @javax.annotation.PreDestroy
     void shutdown() {
         if (selfBuiltProvider != null) {
             selfBuiltProvider.shutdown().join(3000, java.util.concurrent.TimeUnit.MILLISECONDS);
         }
-    }
-
-    /**
-     * 已有 SDK 在场判定（功能探测）：探针 Span 的 SpanContext 有效即说明全局已被注册过
-     * ——javaagent premain 或测试基建先到，都不该再 set（全局唯一）。noop 下探针无效，
-     * 返回 false 走自建路径。
-     */
-    private boolean tracerAlreadyInstalled() {
-        Span probe = GlobalOpenTelemetry.get()
-                .getTracer("chatbot-observability-bootstrap")
-                .spanBuilder("bootstrap-probe")
-                .startSpan();
-        try {
-            return probe.getSpanContext().isValid();
-        } finally {
-            probe.end();
+        if (selfBuiltLoggerProvider != null) {
+            selfBuiltLoggerProvider.shutdown().join(3000, java.util.concurrent.TimeUnit.MILLISECONDS);
         }
     }
 

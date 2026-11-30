@@ -147,6 +147,13 @@ public class GenerationRunner {
         this.loopEventWiring = wiring;
     }
 
+    private cn.edu.scut.chatbot.engine.intake.TriggerEventMapper triggerEventMapper;
+
+    @Autowired(required = false)
+    void setTriggerEventMapper(cn.edu.scut.chatbot.engine.intake.TriggerEventMapper triggerEventMapper) {
+        this.triggerEventMapper = triggerEventMapper;
+    }
+
     /**
      * Run 级监听器：装配工厂在场时按 Run 新建（桥消费方已挂入，Run 结束 close 排空残余）；
      * 缺席时回退既有共享监听器（单元测试形态，不 close）。
@@ -247,7 +254,9 @@ public class GenerationRunner {
         SessionManager.InferenceTicket ticket = sessionManager.acquireInference(
                 turn.getPlatform(), turn.getBotId(), turn.getGroupId(),
                 SessionManager.PURPOSE_TURN);
-        try {
+        try (cn.edu.scut.chatbot.bootstrap.TraceMdcScope mdcScope =
+                     cn.edu.scut.chatbot.bootstrap.TraceMdcScope.bindWithFallback(
+                             turnTraceContext(turn.getId()), turn.getGroupId(), turn.getId(), "run-" + turn.getId())) {
             AgentSessionDO session = sessionManager.getOrCreateSession(
                     turn.getPlatform(), turn.getBotId(), turn.getGroupId());
             // Run 前压缩时机：错过 Run 结束时机（压缩失败）的补偿，也是安静档收缩的挂点
@@ -296,7 +305,9 @@ public class GenerationRunner {
         SessionManager.InferenceTicket ticket = sessionManager.acquireInference(
                 task.getPlatform(), task.getBotId(), task.getGroupId(),
                 SessionManager.PURPOSE_LIGHT_TASK);
-        try {
+        try (cn.edu.scut.chatbot.bootstrap.TraceMdcScope mdcScope =
+                     cn.edu.scut.chatbot.bootstrap.TraceMdcScope.bindWithFallback(
+                             null, task.getGroupId(), null, "task-" + taskId)) {
             AgentSessionDO session = sessionManager.getOrCreateSession(
                     task.getPlatform(), task.getBotId(), task.getGroupId());
             List<cn.edu.scut.chatbot.loop.message.AgentMessage> history =
@@ -365,7 +376,9 @@ public class GenerationRunner {
         SessionManager.InferenceTicket ticket = sessionManager.acquireInference(
                 task.getPlatform(), task.getBotId(), task.getGroupId(),
                 SessionManager.PURPOSE_DELIVERY);
-        try {
+        try (cn.edu.scut.chatbot.bootstrap.TraceMdcScope mdcScope =
+                     cn.edu.scut.chatbot.bootstrap.TraceMdcScope.bindWithFallback(
+                             null, task.getGroupId(), null, "delivery-" + taskId)) {
             AgentSessionDO session = sessionManager.getOrCreateSession(
                     task.getPlatform(), task.getBotId(), task.getGroupId());
             List<cn.edu.scut.chatbot.loop.message.AgentMessage> history =
@@ -400,6 +413,18 @@ public class GenerationRunner {
         } finally {
             sessionManager.releaseInference(ticket);
         }
+    }
+
+    private String turnTraceContext(long turnId) {
+        if (triggerEventMapper == null) {
+            return null;
+        }
+        for (cn.edu.scut.chatbot.engine.intake.TriggerEventDO trigger : triggerEventMapper.selectByTurn(turnId)) {
+            if (trigger != null && trigger.getTraceContext() != null && !trigger.getTraceContext().isBlank()) {
+                return trigger.getTraceContext();
+            }
+        }
+        return null;
     }
 
     /**

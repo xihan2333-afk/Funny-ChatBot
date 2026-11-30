@@ -98,6 +98,8 @@ public class OpenAiCompatTranslator implements DialectTranslator {
         GenerationParams params = request.params();
         body.put("temperature", params.temperature());
         body.put("max_tokens", params.maxOutputTokens());
+        // openai-compat 统一走 SSE 流式响应；默认 stream=false 会导致上游返回 HTTP 200 application/json
+        body.put("stream", true);
         if (!request.toolDeclarations().isEmpty()) {
             ArrayNode tools = body.putArray("tools");
             for (String declaration : request.toolDeclarations()) {
@@ -265,8 +267,12 @@ public class OpenAiCompatTranslator implements DialectTranslator {
         public void onHttpError(int status, String contentType, String body) {
             ErrorNormalizer.NormalizedError error = ErrorNormalizer.normalize(status, body,
                     contextWindowOf(context));
-            log.error("openai-compat 上游错误 errorCode={} status={} traceId=n/a",
-                    error.errorCode(), status);
+            String traceId = org.slf4j.MDC.get("traceId");
+            if (traceId == null || traceId.isBlank()) {
+                traceId = "n/a";
+            }
+            log.error("openai-compat 上游错误 errorCode={} status={} contentType={} traceId={} body={}",
+                    error.errorCode(), status, contentType, traceId, abbreviate(body));
             terminate(new ModelStreamEvent.Failed(error.errorCode(), error.errorMessage()));
         }
 

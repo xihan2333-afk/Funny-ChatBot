@@ -295,13 +295,32 @@ public class ModelCatalog {
     private static ModelPrices parsePrice(String json) {
         JsonNode node = readObject(json, "price");
         return new ModelPrices(
-                decimalOf(node.path("input")),
-                decimalOf(node.path("output")),
-                decimalOf(node.path("cached")));
+                firstDecimal(node, "inputPerMillion", "input"),
+                firstDecimal(node, "outputPerMillion", "output"),
+                firstDecimal(node, "cachedPerMillion", "cached"));
+    }
+
+    private static BigDecimal firstDecimal(JsonNode node, String primaryKey, String fallbackKey) {
+        BigDecimal primary = decimalOf(node.path(primaryKey));
+        return primary != null ? primary : decimalOf(node.path(fallbackKey));
     }
 
     private static BigDecimal decimalOf(JsonNode node) {
-        return node.isNumber() || node.isTextual() ? node.decimalValue() : null;
+        if (node.isNumber()) {
+            return node.decimalValue();
+        }
+        if (node.isTextual()) {
+            String text = node.asText().trim();
+            if (text.isEmpty()) {
+                return null;
+            }
+            try {
+                return new BigDecimal(text);
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
+        return null;
     }
 
     private static JsonNode readObject(String json, String column) {

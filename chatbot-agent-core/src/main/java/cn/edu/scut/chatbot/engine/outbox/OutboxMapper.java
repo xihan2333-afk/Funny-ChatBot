@@ -40,6 +40,13 @@ public interface OutboxMapper {
     List<OutboxDO> selectPendingAll(@Param("limit") int limit);
 
     /**
+     * 指定群下待投递的 pending 行（按 id 升序——dispatch 指针语义防同群多条消息合并覆盖丢失）
+     */
+    List<OutboxDO> selectPendingByGroup(@Param("platform") String platform,
+                                        @Param("botId") String botId,
+                                        @Param("groupId") String groupId);
+
+    /**
      * 投递前条件占用（H3：pending→dispatching CAS——XADD 前先占位防崩溃重投重复发言）
      */
     int claimForDispatch(@Param("id") long id, @Param("now") java.time.LocalDateTime now);
