@@ -72,6 +72,8 @@ public class LogQueryServiceImpl implements LogQueryService {
                                     b.filter(f -> f.bool(sb -> sb
                                             .should(sh -> sh.term(t -> t.field("trace_id").value(filter.traceId())))
                                             .should(sh -> sh.term(t -> t.field("trace.id").value(filter.traceId())))
+                                            .should(sh -> sh.term(t -> t.field("logback.mdc.traceId").value(filter.traceId())))
+                                            .should(sh -> sh.term(t -> t.field("logback.mdc.traceId.keyword").value(filter.traceId())))
                                             .minimumShouldMatch("1")));
                                 }
                                 if ("agent".equals(filter.category())) {
@@ -131,9 +133,15 @@ public class LogQueryServiceImpl implements LogQueryService {
         if (traceId == null) {
             traceId = textOrNull(doc.path("trace"), "id");
         }
+        if (traceId == null) {
+            traceId = textOrNull(doc.path("logback").path("mdc"), "traceId");
+        }
         String spanId = textOrNull(doc, "span_id");
         if (spanId == null) {
             spanId = textOrNull(doc.path("span"), "id");
+        }
+        if (spanId == null) {
+            spanId = textOrNull(doc.path("logback").path("mdc"), "spanId");
         }
         String groupId = textOrNull(doc, "group_id");
         if (groupId == null) {

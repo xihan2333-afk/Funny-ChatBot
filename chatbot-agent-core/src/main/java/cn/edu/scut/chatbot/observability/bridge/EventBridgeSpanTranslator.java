@@ -38,7 +38,7 @@ public class EventBridgeSpanTranslator implements EngineEventListener, LoopEvent
 
     private static final Logger log = LoggerFactory.getLogger(EventBridgeSpanTranslator.class);
 
-    private static final String TRACER_NAME = "chatbot-event-bridge";
+    static final String TRACER_NAME = "chatbot-event-bridge";
 
     // ===== chatbot.* 属性键（契约第 3 节表格逐项；报表与评估只依赖这些键） =====
     static final String A_PLATFORM = "chatbot.group.platform";

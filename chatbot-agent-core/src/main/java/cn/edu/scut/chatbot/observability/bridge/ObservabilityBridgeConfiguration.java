@@ -30,8 +30,12 @@ public class ObservabilityBridgeConfiguration {
      * 翻译器（Tracer 永远经全局入口——javaagent 与自建 SDK 拿到同一实例）
      */
     @Bean
-    public EventBridgeSpanTranslator eventBridgeSpanTranslator(SpanClosureRegistry closureRegistry) {
-        return new EventBridgeSpanTranslator(closureRegistry);
+    public EventBridgeSpanTranslator eventBridgeSpanTranslator(SpanClosureRegistry closureRegistry,
+                                                               ObservabilityBootstrap observabilityBootstrap) {
+        return new EventBridgeSpanTranslator(closureRegistry, () -> {
+            io.opentelemetry.api.OpenTelemetry sdk = observabilityBootstrap.getSelfBuiltSdk();
+            return (sdk != null ? sdk : GlobalOpenTelemetry.get()).getTracer(EventBridgeSpanTranslator.TRACER_NAME);
+        });
     }
 
     /**

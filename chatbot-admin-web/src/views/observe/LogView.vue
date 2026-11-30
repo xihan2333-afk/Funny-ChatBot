@@ -20,7 +20,9 @@
     </el-form>
 
     <el-table :data="rows" v-loading="loading" border stripe size="small">
-      <el-table-column prop="timestamp" label="时间" width="180"/>
+      <el-table-column label="时间" width="180">
+        <template #default="{ row }">{{ formatTime(row.timestampMillis ?? row.timestamp) }}</template>
+      </el-table-column>
       <el-table-column prop="level" label="级别" width="90"/>
       <el-table-column prop="category" label="分类" width="120"/>
       <el-table-column prop="groupId" label="群组" width="130"/>
@@ -77,6 +79,14 @@ async function load(nextPage = page.value) {
   } finally {
     loading.value = false
   }
+}
+
+function formatTime(val: number | string | undefined) {
+  if (!val) return '-'
+  const d = new Date(val)
+  if (Number.isNaN(d.getTime())) return String(val)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
 }
 
 onMounted(() => load(0))
