@@ -18,17 +18,52 @@
     </el-form>
 
     <el-row :gutter="16">
-      <el-col :span="6">
-        <el-table :data="traceRows" highlight-current-row size="small" border
-                  @row-click="(r: { traceId: string }) => loadSpanTree(r.traceId)">
-          <el-table-column prop="traceId" label="Trace ID" show-overflow-tooltip/>
+      <el-col :span="7">
+        <el-table
+            :data="traceRows"
+            highlight-current-row
+            size="small"
+            border
+            row-class-name="trace-row"
+            empty-text="暂无链路，请点击「检索链路」"
+            @row-click="(r: { traceId: string }) => loadSpanTree(r.traceId)"
+        >
+          <el-table-column label="Trace ID（点击查看 Span）" min-width="200">
+            <template #default="{ row }">
+              <div class="trace-cell">
+                <el-link
+                    type="primary"
+                    :underline="false"
+                    class="trace-id-link"
+                    :class="{ 'is-active': activeTraceId === row.traceId }"
+                    :title="row.traceId"
+                    @click.stop="loadSpanTree(row.traceId)"
+                >
+                  {{ row.traceId }}
+                </el-link>
+                <el-button
+                    link
+                    size="small"
+                    class="copy-btn"
+                    title="复制 Trace ID"
+                    @click.stop="copyTraceId(row.traceId)"
+                >
+                  复制
+                </el-button>
+              </div>
+            </template>
+          </el-table-column>
         </el-table>
       </el-col>
-      <el-col :span="18">
-        <div v-if="activeTraceId" style="margin-bottom: 8px; font-weight: 600">
-          当前 Trace：{{ activeTraceId }}
+      <el-col :span="17">
+        <div v-if="activeTraceId" class="trace-detail-header">
+          <span>当前 Trace：</span>
+          <code class="trace-code">{{ activeTraceId }}</code>
         </div>
-        <TraceWaterfall :spans="spans"/>
+        <div v-else class="trace-placeholder">
+          请点击左侧列表中的 Trace ID 查看对应的 Span 瀑布图
+        </div>
+        <TraceWaterfall v-if="activeTraceId" :spans="spans"/>
       </el-col>
     </el-row>
   </el-card>
@@ -37,6 +72,7 @@
 <script setup lang="ts">
 import {computed, onMounted, ref} from 'vue'
 import {useRoute} from 'vue-router'
+import {ElMessage} from 'element-plus'
 import GroupSelector from '@/components/GroupSelector.vue'
 import TraceWaterfall, {type TraceSpanItem} from '@/components/TraceWaterfall.vue'
 import {getTrace, searchTraces} from '@/api/observe'
@@ -61,15 +97,18 @@ const traceRows = computed(() => traceIds.value.map((traceId) => ({traceId})))
 async function doSearch() {
   loading.value = true
   try {
+    activeTraceId.value = ''
+    spans.value = []
+    if (directTraceId.value.trim()) {
+      traceIds.value = [directTraceId.value.trim()]
+      return
+    }
     traceIds.value = await searchTraces({
       platform: group.value?.platform,
       botId: group.value?.botId,
       groupId: group.value?.groupId,
       slotCode: slotCode.value || undefined,
     })
-    if (traceIds.value.length > 0 && !activeTraceId.value) {
-      await loadSpanTree(traceIds.value[0]!)
-    }
   } finally {
     loading.value = false
   }
@@ -81,11 +120,78 @@ async function loadSpanTree(traceId: string) {
   spans.value = await getTrace(traceId)
 }
 
+async function copyTraceId(traceId: string) {
+  try {
+    await navigator.clipboard.writeText(traceId)
+    ElMessage.success('已复制 Trace ID')
+  } catch {
+    ElMessage.info(traceId)
+  }
+}
+
 onMounted(() => {
   const qTrace = route.query.traceId as string | undefined
   if (qTrace) {
     directTraceId.value = qTrace
+    traceIds.value = [qTrace]
     loadSpanTree(qTrace)
   }
 })
 </script>
+
+<style scoped>
+:deep(.trace-row) {
+  cursor: pointer;
+}
+
+.trace-cell {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.trace-id-link {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  justify-content: flex-start;
+}
+
+.trace-id-link.is-active {
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.copy-btn {
+  flex-shrink: 0;
+  font-size: 12px;
+}
+
+.trace-detail-header {
+  margin-bottom: 10px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.trace-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 13px;
+  background: #f4f6f8;
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+
+.trace-placeholder {
+  color: #86909c;
+  padding: 36px 0;
+  text-align: center;
+  border: 1px dashed #dcdfe6;
+  border-radius: 4px;
+}
+</style>

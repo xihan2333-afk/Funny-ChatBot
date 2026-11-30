@@ -41,6 +41,7 @@ COPY --from=builder /build/${MODULE}/target/${MODULE}-1.0.0.jar app.jar
 RUN mkdir -p /opt/otel /data/media
 ENV ENABLE_OTEL_AGENT=false \
     OTEL_AGENT_PATH=/opt/otel/opentelemetry-javaagent.jar \
+    TZ=Asia/Shanghai \
     JAVA_OPTS="-Xmx512m -Xms512m -XX:MaxMetaspaceSize=128m -XX:MaxDirectMemorySize=64m -XX:+UseZGC"
 
 EXPOSE 8081

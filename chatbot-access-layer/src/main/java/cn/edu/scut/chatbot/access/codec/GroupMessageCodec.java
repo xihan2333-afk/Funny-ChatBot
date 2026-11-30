@@ -61,7 +61,12 @@ public class GroupMessageCodec {
         }
 
         SenderProfile sender = toSenderProfile(event.path("sender"));
-        List<MessagePart> parts = toMessageParts(messageParser.parseMessageField(event.get("message")));
+        List<OneBotMessageParser.ParsedSegment> segments = messageParser.parseMessageField(event.get("message"));
+        List<String> stickerFiles = collectStickerFiles(segments);
+        if (!stickerFiles.isEmpty()) {
+            extension.put("ext.qq.sticker_files", String.join(",", stickerFiles));
+        }
+        List<MessagePart> parts = toMessageParts(segments);
 
         GroupMessagePayload payload = new GroupMessagePayload(
                 textOrNull(event, "message_id"),
@@ -125,6 +130,15 @@ public class GroupMessageCodec {
                 return new ImagePart(ImagePart.TYPE_IMAGE, data.get("url"), null,
                         initialTransferStatus(data.get("url")), data.get("file"),
                         parseLongOrNull(data.get("file_size")));
+            case "mface": {
+                String url = data.get("url");
+                String fileName = data.get("emoji_id") != null
+                        ? "mface_" + data.get("emoji_id")
+                        : data.get("file");
+                return new ImagePart(ImagePart.TYPE_IMAGE, url, null,
+                        initialTransferStatus(url), fileName,
+                        parseLongOrNull(data.get("file_size")));
+            }
             case "record":
                 return new AudioPart(AudioPart.TYPE_AUDIO, data.get("url"), null,
                         initialTransferStatus(data.get("url")), data.get("file"),
@@ -137,6 +151,41 @@ public class GroupMessageCodec {
                 // 未建模段：原段类型名与参数全量保留（信息不丢失的段级落点）
                 return new UnsupportedPart(UnsupportedPart.TYPE_UNSUPPORTED, type, data);
         }
+    }
+
+    private List<String> collectStickerFiles(List<OneBotMessageParser.ParsedSegment> segments) {
+        List<String> files = new ArrayList<>();
+        for (OneBotMessageParser.ParsedSegment seg : segments) {
+            if ("image".equals(seg.type()) && isStickerSegment(seg.data())) {
+                String file = seg.data().get("file");
+                if (file != null && !file.isBlank()) {
+                    files.add(file);
+                }
+            } else if ("mface".equals(seg.type())) {
+                String file = seg.data().get("emoji_id") != null
+                        ? "mface_" + seg.data().get("emoji_id")
+                        : seg.data().get("file");
+                if (file != null && !file.isBlank()) {
+                    files.add(file);
+                }
+            }
+        }
+        return files;
+    }
+
+    /**
+     * 判断 OneBot image 段是否为表情包（sub_type=1 或 summary 含「动画表情」/「表情」）
+     */
+    private boolean isStickerSegment(Map<String, String> data) {
+        String subType = data.get("sub_type");
+        if (subType == null) {
+            subType = data.get("subType");
+        }
+        if ("1".equals(subType)) {
+            return true;
+        }
+        String summary = data.get("summary");
+        return summary != null && (summary.contains("动画表情") || summary.contains("表情"));
     }
 
     /**

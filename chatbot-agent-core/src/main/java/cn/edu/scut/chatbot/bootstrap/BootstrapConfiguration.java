@@ -32,6 +32,7 @@ public class BootstrapConfiguration {
      */
     @Bean
     public Clock systemClock() {
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone(SYSTEM_ZONE));
         return Clock.system(SYSTEM_ZONE);
     }
 

@@ -65,6 +65,12 @@ public class ContextAwareProjector implements LoopHooks.ConvertToLlmHook {
      */
     public List<LlmMessage> convert(List<AgentMessage> workingTranscript, String windowLevel,
                                     boolean visionCapable) {
+        return convert(workingTranscript, windowLevel, visionCapable, "default", "default", "default");
+    }
+
+    public List<LlmMessage> convert(List<AgentMessage> workingTranscript, String windowLevel,
+                                    boolean visionCapable,
+                                    String platform, String botId, String groupId) {
         // 窗口组装（筛选操作：evicted 条目不投；锚定区与摘要区在窗）
         WindowAssembler.WindowPlan plan = windowAssembler.assemble(
                 workingTranscript, latestSummaryOf(workingTranscript), windowLevel);
@@ -85,7 +91,8 @@ public class ContextAwareProjector implements LoopHooks.ConvertToLlmHook {
         int anchorStart = Math.max(0, conversation.size() - WindowAssembler.ANCHOR_SIZE);
         for (int i = 0; i < conversation.size(); i++) {
             boolean inAnchorZone = i >= anchorStart;
-            LlmMessage line = translateOrNull(conversation.get(i), inAnchorZone, visionCapable);
+            LlmMessage line = translateOrNull(conversation.get(i), inAnchorZone, visionCapable,
+                    platform, botId, groupId);
             if (line != null) {
                 projected.add(line);
             }
@@ -111,7 +118,7 @@ public class ContextAwareProjector implements LoopHooks.ConvertToLlmHook {
      * 变形操作默认形态（无锚定区信息——非对话区条目；不投条目按「成功回执」处理返回 null）
      */
     private LlmMessage translate(AgentMessage message) {
-        return translateOrNull(message, true, true);
+        return translateOrNull(message, true, true, "default", "default", "default");
     }
 
     /**
@@ -124,7 +131,8 @@ public class ContextAwareProjector implements LoopHooks.ConvertToLlmHook {
      * @param visionCapable 主模型有视觉能力（false 则窗口内一律描述行零 images）
      */
     private LlmMessage translateOrNull(AgentMessage message, boolean inAnchorZone,
-                                       boolean visionCapable) {
+                                       boolean visionCapable,
+                                       String platform, String botId, String groupId) {
         if (message instanceof SummaryEntry) {
             return new TranscriptProjector().convert(List.of(message)).get(0);
         }
@@ -135,7 +143,7 @@ public class ContextAwareProjector implements LoopHooks.ConvertToLlmHook {
             return new TranscriptProjector().convert(List.of(message)).get(0);
         }
         if (message instanceof cn.edu.scut.chatbot.loop.message.UserMessage user) {
-            return userWithMedia(user, inAnchorZone, visionCapable);
+            return userWithMedia(user, inAnchorZone, visionCapable, platform, botId, groupId);
         }
         if (message instanceof LinkCardEntry card) {
             // 链接卡片通道（US7）：标题/摘要来自网页 og meta 与正文首段（不可信）——
@@ -157,7 +165,8 @@ public class ContextAwareProjector implements LoopHooks.ConvertToLlmHook {
      * 装载与投影各管一段——投影给什么翻译器装什么。
      */
     private LlmMessage userWithMedia(cn.edu.scut.chatbot.loop.message.UserMessage user,
-                                     boolean inAnchorZone, boolean visionCapable) {
+                                     boolean inAnchorZone, boolean visionCapable,
+                                     String platform, String botId, String groupId) {
         StringBuilder builder = new StringBuilder();
         List<cn.edu.scut.chatbot.loop.message.ImageContent> images = new ArrayList<>();
         for (var part : user.parts()) {
@@ -172,7 +181,10 @@ public class ContextAwareProjector implements LoopHooks.ConvertToLlmHook {
             } else if (part instanceof cn.edu.scut.chatbot.contract.message.ImagePart imagePart) {
                 String mediaRef = imagePart.storedRef() != null ? imagePart.storedRef()
                         : imagePart.originalUrl();
-                if (visionCapable && inAnchorZone && imagePart.storedRef() != null) {
+                String fp = imagePart.fileName();
+                if (fp != null && !fp.isBlank() && mediaProjector.isKnownEmoji(platform, botId, groupId, fp)) {
+                    builder.append(mediaProjector.projectEmoji(platform, botId, groupId, fp, mediaRef));
+                } else if (visionCapable && inAnchorZone && imagePart.storedRef() != null) {
                     // 锚定区内原图装载（滚出锚定区维持描述行——降级只随压缩发生的窗口视图侧表现）
                     images.add(new cn.edu.scut.chatbot.loop.message.ImageContent(imagePart.storedRef()));
                     builder.append("[图片]");

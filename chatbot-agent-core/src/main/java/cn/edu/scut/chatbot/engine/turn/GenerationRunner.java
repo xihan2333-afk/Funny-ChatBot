@@ -465,7 +465,7 @@ public class GenerationRunner {
         AgentLoop.RunSpec spec = new AgentLoop.RunSpec(
                 runId, platform, botId, groupId, turnId, taskId, context, config,
                 LoopHooks.builder(working -> contextAwareProjector.convert(working, windowLevel,
-                                visionCapableOf(context)))
+                                visionCapableOf(context), platform, botId, groupId))
                         .transformContext(original -> injectCurrentNotes(original, session, turnId))
                         .resolveCredentials(() -> resolveCredentialFor(context))
                         .beforeToolCall(toolCallGuard.forRun(platform, botId, groupId))
@@ -581,6 +581,9 @@ public class GenerationRunner {
                 text == null ? "" : text);
     }
 
+    private static final java.time.format.DateTimeFormatter RUNTIME_TIME_FORMAT =
+            java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss xxx");
+
     /**
      * transformContext 现注区注入（任务清单当前态 + 态度行——逐人态度是
      * 「这次跟谁说话」的函数每次都在变，落现注区尾部零缓存代价）
@@ -588,9 +591,10 @@ public class GenerationRunner {
     private AgentContext injectCurrentNotes(AgentContext original, AgentSessionDO session, Long turnId) {
         List<cn.edu.scut.chatbot.loop.message.AgentMessage> augmented =
                 new ArrayList<>(original.messages());
+        String nowText = java.time.ZonedDateTime.now(clock).format(RUNTIME_TIME_FORMAT);
         augmented.add(new SystemNote(
                 Long.toUnsignedString(idGenerator.nextId()), clock.instant(), 50, null,
-                "runtime-note", "[系统现注] 当前时间：" + clock.instant()
+                "runtime-note", "[系统现注] 当前时间：" + nowText
                 + "；进行中任务：" + runningTaskSummary(session)));
         appendAttitudeNote(augmented, original, session);
         appendEmotionNote(augmented, session);

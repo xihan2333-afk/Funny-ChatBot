@@ -54,6 +54,7 @@ class PersonaVersioningServiceTest {
         ArgumentCaptor<PersonaDO> updated = ArgumentCaptor.forClass(PersonaDO.class);
         verify(personaMapper).updatePersona(updated.capture());
         assertThat(updated.getValue().getVersionNo()).isEqualTo(4);
+        assertThat(updated.getValue().getStatus()).isEqualTo("published");
         ArgumentCaptor<Object> event = ArgumentCaptor.forClass(Object.class);
         verify(eventPublisher).publishEvent(event.capture());
         assertThat(event.getValue()).isInstanceOf(ToolRegistry.ConfigRefreshEvent.class);
