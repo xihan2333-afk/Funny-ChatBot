@@ -120,6 +120,11 @@ public class IntakeService {
         String platform = envelope.platform();
         String botId = envelope.botId();
         String groupId = envelope.groupId();
+        if (groupId == null || groupId.isBlank()) {
+            log.debug("非群事件（无 groupId），跳过触发器登记 platform={} botId={} type={} dedupKey={}",
+                    platform, botId, envelope.type(), envelope.dedupKey());
+            return;
+        }
 
         // 群自动发现与配置行补建（与登记同事务——崩溃不产生"有触发器无群行"的孤儿）
         groupMapper.upsertDiscovered(platform, botId, groupId, null);
