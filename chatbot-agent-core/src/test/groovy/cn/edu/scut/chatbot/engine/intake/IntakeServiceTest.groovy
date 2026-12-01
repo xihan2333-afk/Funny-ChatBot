@@ -81,6 +81,23 @@ class IntakeServiceTest extends Specification {
         0 * transcriptIntakeWriter.writeInbound(_)
     }
 
+    def "无 groupId 的非群事件直接忽略 不写群表与触发器"() {
+        given: "私聊或无群号原始事件（groupId 为 null）"
+        def rawEvent = new EventEnvelope("evt-raw", null, "dedup-raw",
+                "qq", "10000", null, "10086", PrimitiveTypeCodes.RAW_EVENT,
+                null, 1775001600000L, 1775001600000L, Map.of(), null, null)
+
+        when:
+        service.registerTrigger(rawEvent)
+
+        then: "不碰群表/配置表（避免 NOT NULL 约束崩溃导致毒消息重投循环）"
+        notThrown(Exception)
+        0 * groupMapper.upsertDiscovered(*_)
+        0 * groupConfigMapper.upsertDefault(*_)
+        0 * triggerEventMapper.insertTrigger(_)
+        0 * transcriptIntakeWriter.writeInbound(_)
+    }
+
     private static EventEnvelope groupMessage(String messageId) {
         return new EventEnvelope("evt-" + messageId, null, messageId,
                 "qq", "10000", "80001", "10086", PrimitiveTypeCodes.GROUP_MESSAGE,

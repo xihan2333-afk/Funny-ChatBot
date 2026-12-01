@@ -116,6 +116,11 @@ public class InboundDispatch implements InboundStreamConsumer.InboundHandler {
             intakeService.dispatch(envelope);
             return;
         }
+        if (envelope.groupId() == null || envelope.groupId().isBlank()) {
+            log.debug("非群事件（无 groupId），忽略不入群闸门 platform={} botId={} type={} dedupKey={}",
+                    envelope.platform(), envelope.botId(), envelope.type(), envelope.dedupKey());
+            return;
+        }
 
         intakeService.registerTrigger(envelope);
 
